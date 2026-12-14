@@ -8,7 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs::{self, File};
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -438,6 +441,7 @@ fn pump<R: Read + Send + 'static>(mut r: R, tx: Sender<Vec<u8>>) {
     });
 }
 
+#[cfg(unix)]
 fn kill_group(pid: i32) {
     unsafe {
         libc::kill(-pid, libc::SIGTERM);
@@ -447,6 +451,19 @@ fn kill_group(pid: i32) {
         libc::kill(-pid, libc::SIGKILL);
     }
 }
+
+#[cfg(windows)]
+fn kill_group(pid: i32) {
+    let _ = Command::new("taskkill")
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn run_command(ctx: &mut Ctx, input: &Value) -> (String, bool) {
     let Some(cmd) = input["command"].as_str() else {
@@ -487,23 +504,37 @@ fn run_command(ctx: &mut Ctx, input: &Value) -> (String, bool) {
     if let Some(parent) = out_path.parent() {
         let _ = fs::create_dir_all(parent);
     }
+    #[cfg(unix)]
     let mut c = Command::new("sh");
-    c.arg("-c").arg(cmd).current_dir(&wd).stdin(Stdio::null());
+    #[cfg(unix)]
+    c.arg("-c").arg(cmd);
+    #[cfg(windows)]
+    let mut c = Command::new("powershell.exe");
+    #[cfg(windows)]
+    c.args(["-NoProfile", "-NonInteractive", "-Command"])
+        .arg(format!("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8; {}", cmd))
+        .creation_flags(CREATE_NO_WINDOW);
+    c.current_dir(&wd).stdin(Stdio::null());
     for (k, v) in askpass::env() {
         c.env(k, v);
     }
-    let rule_fd = rules.as_ref().map(|f| std::os::fd::AsRawFd::as_raw_fd(f)).unwrap_or(-1);
-    unsafe {
-        c.pre_exec(move || {
-            if libc::setsid() == -1 {
-                return Err(std::io::Error::last_os_error());
-            }
-            if rule_fd >= 0 {
-                sandbox::enter(rule_fd)?;
-            }
-            Ok(())
-        });
+    #[cfg(unix)]
+    {
+        let rule_fd = rules.as_ref().map(|f| std::os::fd::AsRawFd::as_raw_fd(f)).unwrap_or(-1);
+        unsafe {
+            c.pre_exec(move || {
+                if libc::setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if rule_fd >= 0 {
+                    sandbox::enter(rule_fd)?;
+                }
+                Ok(())
+            });
+        }
     }
+    #[cfg(not(unix))]
+    let _ = &rules;
     askpass::set_current(cmd);
 
     if input["background"].as_bool().unwrap_or(false) {

@@ -1,4 +1,8 @@
 mod agent;
+#[cfg(unix)]
+mod askpass;
+#[cfg(windows)]
+#[path = "askpass_windows.rs"]
 mod askpass;
 mod attach;
 mod check;
@@ -93,6 +97,7 @@ fn main() {
         usage();
         return;
     }
+    #[cfg(unix)]
     if unsafe { libc::geteuid() } == 0 {
         eprintln!("meridian will not run as root. Start it as your normal user; it asks for privileges only when a task needs them.");
         std::process::exit(1);

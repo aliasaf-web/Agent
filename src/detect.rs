@@ -20,6 +20,18 @@ fn found(list: &[&str]) -> Vec<String> {
         .collect()
 }
 
+#[cfg(windows)]
+fn os_name() -> String {
+    Command::new("cmd")
+        .args(["/C", "ver"])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Windows".into())
+}
+
+#[cfg(not(windows))]
 fn os_name() -> String {
     if let Ok(text) = fs::read_to_string("/etc/os-release") {
         for line in text.lines() {
@@ -31,6 +43,12 @@ fn os_name() -> String {
     std::env::consts::OS.to_string()
 }
 
+#[cfg(windows)]
+fn kernel() -> String {
+    "Windows NT".into()
+}
+
+#[cfg(not(windows))]
 fn kernel() -> String {
     Command::new("uname")
         .arg("-r")
@@ -41,6 +59,7 @@ fn kernel() -> String {
         .unwrap_or_else(|| "unknown".into())
 }
 
+#[cfg(unix)]
 fn passwordless_sudo() -> bool {
     util::which("sudo")
         && Command::new("sudo")
@@ -89,7 +108,13 @@ fn user_level_hints(installers: &[String]) -> String {
 pub fn facts(cwd: &Path) -> String {
     let installers = found(INSTALLERS);
     let system: Vec<String> = found(PACKAGE_MANAGERS).into_iter().filter(|p| SYSTEM_MANAGERS.contains(&p.as_str())).collect();
+    #[cfg(windows)]
+    let privilege = "normal user. Administrator actions are not available in this app on Windows; if a task needs them, tell the user what to run themselves".to_string();
+    #[cfg(windows)]
+    let shell = "Windows PowerShell; commands run through powershell -Command (use PowerShell syntax, not sh)".to_string();
+    #[cfg(unix)]
     let euid = unsafe { libc::geteuid() };
+    #[cfg(unix)]
     let privilege = if euid == 0 {
         "root".to_string()
     } else if passwordless_sudo() {
@@ -99,9 +124,10 @@ pub fn facts(cwd: &Path) -> String {
     } else {
         "normal user; no sudo".to_string()
     };
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "unknown".into());
+    #[cfg(unix)]
+    let shell = format!("{}; commands run through /bin/sh -c", std::env::var("SHELL").unwrap_or_else(|_| "unknown".into()));
     format!(
-        "- Operating system: {} ({}), kernel {}\n- Architecture: {}\n- User shell: {}; commands run through /bin/sh -c\n- Privilege: {}\n- Package managers found: {}\n- Language installers found: {}\n- Working directory: {}\n- Installing software: first check whether it is already installed (command -v NAME, or the package manager's own query). Prefer installs that need no administrator rights: {}. Use the system package manager ({}) with sudo only when a system-wide install is really needed.",
+        "- Operating system: {} ({}), kernel {}\n- Architecture: {}\n- User shell: {}\n- Privilege: {}\n- Package managers found: {}\n- Language installers found: {}\n- Working directory: {}\n- Installing software: first check whether it is already installed (command -v NAME, or the package manager's own query). Prefer installs that need no administrator rights: {}. Use the system package manager ({}) with sudo only when a system-wide install is really needed.",
         os_name(),
         std::env::consts::OS,
         kernel(),

@@ -6,19 +6,29 @@ use crate::config::Config;
 use crate::util;
 use std::fs::File;
 use std::io;
+#[cfg(target_os = "linux")]
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
+#[cfg(target_os = "linux")]
 const SYS_CREATE: libc::c_long = 444;
+#[cfg(target_os = "linux")]
 const SYS_ADD_RULE: libc::c_long = 445;
+#[cfg(target_os = "linux")]
 const SYS_RESTRICT: libc::c_long = 446;
 
+#[cfg(target_os = "linux")]
 const EXECUTE: u64 = 1 << 0;
+#[cfg(target_os = "linux")]
 const WRITE_FILE: u64 = 1 << 1;
+#[cfg(target_os = "linux")]
 const READ_FILE: u64 = 1 << 2;
+#[cfg(target_os = "linux")]
 const READ_DIR: u64 = 1 << 3;
+#[cfg(target_os = "linux")]
 const FILE_BITS: u64 = EXECUTE | WRITE_FILE | READ_FILE | (1 << 14);
 
+#[cfg(target_os = "linux")]
 #[repr(C, packed)]
 struct PathBeneath {
     allowed: u64,
@@ -31,15 +41,23 @@ pub struct Policy {
     pub write: Vec<PathBuf>,
 }
 
+#[cfg(target_os = "linux")]
 fn abi() -> i64 {
     unsafe { libc::syscall(SYS_CREATE, std::ptr::null::<u8>(), 0usize, 1u32) as i64 }
 }
 
+#[cfg(target_os = "linux")]
 pub fn supported() -> bool {
     abi() >= 1
 }
 
+#[cfg(not(target_os = "linux"))]
+pub fn supported() -> bool {
+    false
+}
+
 /// Access rights this kernel can restrict (ABI 1 = 13 rights, 2 adds refer, 3 adds truncate).
+#[cfg(target_os = "linux")]
 fn handled(version: i64) -> u64 {
     let mut m: u64 = (1 << 13) - 1;
     if version >= 2 {
@@ -51,6 +69,7 @@ fn handled(version: i64) -> u64 {
     m
 }
 
+#[cfg(target_os = "linux")]
 fn add(ruleset: i32, path: &Path, mut access: u64, mask: u64) -> Result<(), String> {
     let f = match File::open(path) {
         Ok(f) => f,
@@ -70,7 +89,19 @@ fn add(ruleset: i32, path: &Path, mut access: u64, mask: u64) -> Result<(), Stri
 }
 
 /// Builds the rule set in the parent process. The returned descriptor is handed to `enter` in the child.
-pub fn prepare(p: &Policy) -> Result<OwnedFd, String> {
+#[cfg(not(target_os = "linux"))]
+pub type RuleFd = ();
+
+#[cfg(target_os = "linux")]
+pub type RuleFd = OwnedFd;
+
+#[cfg(not(target_os = "linux"))]
+pub fn prepare(_p: &Policy) -> Result<RuleFd, String> {
+    Err("this computer's system cannot limit what a command can touch".into())
+}
+
+#[cfg(target_os = "linux")]
+pub fn prepare(p: &Policy) -> Result<RuleFd, String> {
     let v = abi();
     if v < 1 {
         return Err("this kernel does not support folder confinement (Landlock)".into());
@@ -101,6 +132,7 @@ pub fn prepare(p: &Policy) -> Result<OwnedFd, String> {
 }
 
 /// Runs in the child between fork and exec.
+#[cfg(target_os = "linux")]
 pub fn enter(fd: i32) -> io::Result<()> {
     unsafe {
         if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {

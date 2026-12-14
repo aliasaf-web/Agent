@@ -1,6 +1,8 @@
 use std::fs;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -15,9 +17,21 @@ pub fn stopped() -> bool {
 }
 
 pub fn init_color() {
-    let tty = unsafe { libc::isatty(1) } == 1;
+    let tty = std::io::stdout().is_terminal();
+    #[cfg(windows)]
+    let tty = tty && enable_ansi();
     let off = std::env::var_os("NO_COLOR").is_some();
     COLOR.store(tty && !off, Ordering::Relaxed);
+}
+
+#[cfg(windows)]
+fn enable_ansi() -> bool {
+    use windows_sys::Win32::System::Console::{GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_VIRTUAL_TERMINAL_PROCESSING, STD_OUTPUT_HANDLE};
+    unsafe {
+        let h = GetStdHandle(STD_OUTPUT_HANDLE);
+        let mut mode = 0u32;
+        GetConsoleMode(h, &mut mode) != 0 && SetConsoleMode(h, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0
+    }
 }
 
 fn paint(code: &str, s: &str) -> String {
@@ -72,12 +86,17 @@ pub fn new_id() -> String {
 }
 
 pub fn home() -> PathBuf {
-    std::env::var_os("HOME")
+    #[cfg(windows)]
+    let var = "USERPROFILE";
+    #[cfg(not(windows))]
+    let var = "HOME";
+    std::env::var_os(var)
         .filter(|h| !h.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"))
+        .unwrap_or_else(|| PathBuf::from(std::path::MAIN_SEPARATOR_STR))
 }
 
+#[cfg(not(windows))]
 fn xdg(var: &str, fallback: &str) -> PathBuf {
     match std::env::var_os(var) {
         Some(p) if !p.is_empty() => PathBuf::from(p),
@@ -85,12 +104,32 @@ fn xdg(var: &str, fallback: &str) -> PathBuf {
     }
 }
 
+#[cfg(not(windows))]
 pub fn data_dir() -> PathBuf {
     xdg("XDG_DATA_HOME", ".local/share").join("meridian")
 }
 
+#[cfg(not(windows))]
 pub fn config_dir() -> PathBuf {
     xdg("XDG_CONFIG_HOME", ".config").join("meridian")
+}
+
+#[cfg(windows)]
+fn app_data(var: &str, fallback: &str) -> PathBuf {
+    match std::env::var_os(var) {
+        Some(p) if !p.is_empty() => PathBuf::from(p),
+        _ => home().join(fallback),
+    }
+}
+
+#[cfg(windows)]
+pub fn data_dir() -> PathBuf {
+    app_data("LOCALAPPDATA", "AppData\\Local").join("meridian")
+}
+
+#[cfg(windows)]
+pub fn config_dir() -> PathBuf {
+    app_data("APPDATA", "AppData\\Roaming").join("meridian")
 }
 
 pub fn atomic_write(path: &Path, data: &[u8], private: bool) -> std::io::Result<()> {
@@ -101,6 +140,7 @@ pub fn atomic_write(path: &Path, data: &[u8], private: bool) -> std::io::Result<
     {
         let mut opts = fs::OpenOptions::new();
         opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
         if private {
             opts.mode(0o600);
         }
@@ -108,6 +148,7 @@ pub fn atomic_write(path: &Path, data: &[u8], private: bool) -> std::io::Result<
         f.write_all(data)?;
         f.sync_all()?;
     }
+    #[cfg(unix)]
     if !private {
         if let Ok(meta) = fs::metadata(path) {
             let _ = fs::set_permissions(&tmp, meta.permissions());
@@ -123,10 +164,20 @@ pub fn which(cmd: &str) -> bool {
         .map(|paths| {
             std::env::split_paths(&paths).any(|dir| {
                 let f = dir.join(cmd);
-                f.is_file()
-                    && fs::metadata(&f)
-                        .map(|m| m.permissions().mode() & 0o111 != 0)
-                        .unwrap_or(false)
+                if cfg!(windows) {
+                    return ["", ".exe", ".cmd", ".bat", ".com"].iter().any(|e| dir.join(format!("{}{}", cmd, e)).is_file());
+                }
+                #[cfg(unix)]
+                {
+                    f.is_file()
+                        && fs::metadata(&f)
+                            .map(|m| m.permissions().mode() & 0o111 != 0)
+                            .unwrap_or(false)
+                }
+                #[cfg(not(unix))]
+                {
+                    false
+                }
             })
         })
         .unwrap_or(false)
@@ -172,6 +223,19 @@ pub fn read_line_wait(rx: &Receiver<String>) -> Option<String> {
     }
 }
 
+#[cfg(windows)]
+pub fn set_echo(on: bool) {
+    use windows_sys::Win32::System::Console::{GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_ECHO_INPUT, STD_INPUT_HANDLE};
+    unsafe {
+        let h = GetStdHandle(STD_INPUT_HANDLE);
+        let mut mode = 0u32;
+        if GetConsoleMode(h, &mut mode) != 0 {
+            SetConsoleMode(h, if on { mode | ENABLE_ECHO_INPUT } else { mode & !ENABLE_ECHO_INPUT });
+        }
+    }
+}
+
+#[cfg(unix)]
 pub fn set_echo(on: bool) {
     unsafe {
         let mut t: libc::termios = std::mem::zeroed();

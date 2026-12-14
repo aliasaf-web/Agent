@@ -10,8 +10,13 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "2", features = ["json", "tls"] }
 ctrlc = "3"
-libc = "0.2"
 gtk4 = { version = "0.9", features = ["v4_10"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Threading", "Win32_Security", "Win32_UI_Shell"] }
 
 [profile.release]
 opt-level = 2

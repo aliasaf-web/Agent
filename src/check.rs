@@ -39,6 +39,9 @@ pub fn run(cfg: &Config) -> i32 {
     println!("Meridian {} check", env!("CARGO_PKG_VERSION"));
 
     println!("\nThis computer");
+    #[cfg(windows)]
+    let os = "Windows".to_string();
+    #[cfg(not(windows))]
     let os = std::fs::read_to_string("/etc/os-release")
         .ok()
         .and_then(|t| t.lines().find(|l| l.starts_with("PRETTY_NAME=")).map(|l| l.trim_start_matches("PRETTY_NAME=").trim_matches('"').to_string()))
