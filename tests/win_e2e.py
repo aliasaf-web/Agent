@@ -48,7 +48,7 @@ def app(args, steps, stdin="/quit\n"):
 
 def results():
     fs = glob.glob(os.path.join(local, "agent", "sessions", "*", "session.json"))
-    s = json.load(open(max(fs, key=os.path.getmtime)))
+    s = json.load(open(max(fs, key=os.path.getmtime), encoding="utf-8"))
     return [p["content"] for m in s["messages"] for p in m["parts"] if p["type"] == "tool_result"]
 
 
@@ -58,7 +58,7 @@ r = results()
 check("a command runs through PowerShell and its output comes back", r and "hello-from-powershell" in r[0], (r, out))
 
 out = app(["go"], [["run_command", {"command": "Get-Location | Select-Object -ExpandProperty Path"}]])
-check("commands start in the working folder", results() and results()[0].strip().lower().endswith("work"), (results(), out))
+check("commands start in the working folder", results() and "\\work" in results()[0].lower(), (results(), out))
 
 out = app(["go"], [["run_command", {"command": "Remove-Item -Recurse -Force C:\\Windows\\Temp\\x"}]])
 check("deleting a system folder is refused", results() and results()[0].startswith("Refused"), (results(), out))

@@ -42,8 +42,8 @@ impl Env {
     pub fn current() -> Env {
         let var = |k: &str, d: &str| std::env::var(k).unwrap_or_else(|_| d.to_string());
         Env {
-            home: key(&crate::util::home().to_string_lossy()),
-            own: [crate::util::data_dir(), crate::util::config_dir()].iter().map(|p| key(&p.to_string_lossy())).collect(),
+            home: key(&crate::tools::normalize(&crate::util::home()).to_string_lossy()),
+            own: [crate::util::data_dir(), crate::util::config_dir()].iter().map(|p| key(&crate::tools::normalize(p).to_string_lossy())).collect(),
             system_root: var("SystemRoot", "C:\\Windows"),
             program_files: var("ProgramFiles", "C:\\Program Files"),
             app_data: var("APPDATA", "C:\\Users\\Default\\AppData\\Roaming"),
