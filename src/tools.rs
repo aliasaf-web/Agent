@@ -265,7 +265,7 @@ fn approve(ctx: &mut Ctx, what: &str, destructive: bool) -> bool {
 pub fn resolve(cwd: &Path, p: &str) -> PathBuf {
     let expanded = if p == "~" {
         util::home()
-    } else if let Some(rest) = p.strip_prefix("~/") {
+    } else if let Some(rest) = p.strip_prefix("~/").or_else(|| if cfg!(windows) { p.strip_prefix("~\\") } else { None }) {
         util::home().join(rest)
     } else {
         PathBuf::from(p)
@@ -278,6 +278,18 @@ pub fn resolve(cwd: &Path, p: &str) -> PathBuf {
 }
 
 pub fn normalize(path: &Path) -> PathBuf {
+    let real = normalize_inner(path);
+    #[cfg(windows)]
+    {
+        let text = real.to_string_lossy();
+        if let Some(rest) = text.strip_prefix("\\\\?\\") {
+            return PathBuf::from(rest);
+        }
+    }
+    real
+}
+
+fn normalize_inner(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in path.components() {
         match c {
@@ -310,11 +322,25 @@ pub fn normalize(path: &Path) -> PathBuf {
     }
 }
 
+#[cfg(unix)]
 const SYSTEM_DIRS: &[&str] = &[
     "/etc", "/usr", "/boot", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/proc", "/sys", "/dev", "/root",
     "/var/lib",
 ];
 
+#[cfg(windows)]
+pub fn refused_inside(path: &Path) -> Option<String> {
+    let env = crate::guard_win::Env::current();
+    crate::guard_win::protected(&crate::guard_win::key(&normalize(path).to_string_lossy()), &env).map(|w| w.to_string())
+}
+
+#[cfg(windows)]
+pub fn refused_path(path: &Path) -> Option<String> {
+    let env = crate::guard_win::Env::current();
+    crate::guard_win::protected_for_delete(&crate::guard_win::key(&normalize(path).to_string_lossy()), &env)
+}
+
+#[cfg(unix)]
 pub fn refused_inside(path: &Path) -> Option<String> {
     let p = normalize(path);
     let home = normalize(&util::home());
@@ -335,6 +361,7 @@ pub fn refused_inside(path: &Path) -> Option<String> {
     None
 }
 
+#[cfg(unix)]
 pub fn refused_path(path: &Path) -> Option<String> {
     let p = normalize(path);
     if p == Path::new("/") {
@@ -1041,6 +1068,7 @@ pub fn memory_remove(id: &str) -> Result<bool, String> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn refuses_system_paths() {
         assert!(refused_path(Path::new("/etc/passwd")).is_some());
@@ -1071,6 +1099,17 @@ mod tests {
         assert!(injection_hint("a normal paragraph").is_none());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn refuses_windows_system_paths() {
+        assert!(refused_path(Path::new("C:\\Windows\\System32")).is_some());
+        assert!(refused_path(Path::new("C:\\")).is_some());
+        assert!(refused_path(&util::home()).is_some());
+        assert!(refused_inside(&util::config_dir()).is_some());
+        assert!(refused_path(&std::env::temp_dir().join("agent-test-file")).is_none());
+    }
+
+    #[cfg(unix)]
     #[test]
     fn normalizes_parent_components() {
         assert_eq!(normalize(Path::new("/tmp/a/../b")), PathBuf::from("/tmp/b"));

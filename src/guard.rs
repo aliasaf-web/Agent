@@ -295,6 +295,9 @@ fn reason(s: &Simple) -> Option<&'static str> {
 }
 
 pub fn risky_reason(cmd: &str) -> Option<&'static str> {
+    if cfg!(windows) {
+        return crate::guard_win::risky_reason(cmd);
+    }
     parse(cmd).iter().find_map(reason)
 }
 
@@ -318,6 +321,9 @@ fn deletes(name: &str, args: &[String]) -> bool {
 }
 
 pub fn refused_command(cmd: &str, cwd: &Path) -> Option<String> {
+    if cfg!(windows) {
+        return crate::guard_win::refused_command(cmd, cwd);
+    }
     let mut dir = cwd.to_path_buf();
     let own = [util::data_dir(), util::config_dir()].map(|p| normalize(&p));
     for s in parse(cmd) {
@@ -471,7 +477,7 @@ pub fn url_risk(u: &str) -> Option<&'static str> {
     None
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

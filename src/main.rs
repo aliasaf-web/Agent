@@ -9,6 +9,7 @@ mod check;
 mod config;
 mod detect;
 mod guard;
+mod guard_win;
 mod mcp;
 mod provider;
 mod sandbox;
