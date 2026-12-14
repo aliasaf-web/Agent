@@ -6,7 +6,7 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BIN = os.environ.get("MERIDIAN_BIN", "/tmp/e2e/meridian")
+BIN = os.environ.get("AGENT_BIN", "/tmp/e2e/agent")
 SHOTS = os.environ.get("SHOTS", "/tmp/shots")
 DISPLAY = ":99"
 os.makedirs(SHOTS, exist_ok=True)
@@ -31,7 +31,7 @@ def shot(name):
 
 
 def session(home):
-    root = os.path.join(home, ".local", "share", "meridian", "sessions")
+    root = os.path.join(home, ".local", "share", "agent", "sessions")
     if not os.path.isdir(root) or not os.listdir(root):
         return None
     d = os.path.join(root, os.listdir(root)[0])
@@ -54,7 +54,7 @@ def wait(pred, timeout=20):
 def launch(approval, mode="", port=18970, provider=True, fakesudo=False):
     home = tempfile.mkdtemp()
     os.chmod(home, 0o777)
-    cfgdir = os.path.join(home, ".config", "meridian")
+    cfgdir = os.path.join(home, ".config", "agent")
     os.makedirs(cfgdir)
     if provider:
         cfg = {"providers": [{"name": "mock", "kind": "openai", "base_url": f"http://127.0.0.1:{port}/v1", "api_key": "test-key", "model": "mock-model", "auth": "bearer"}],
@@ -77,7 +77,7 @@ def launch(approval, mode="", port=18970, provider=True, fakesudo=False):
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     win = None
     for _ in range(40):
-        r = x("xdotool", "search", "--name", "Meridian")
+        r = x("xdotool", "search", "--name", "Agent")
         ids = [i for i in r.stdout.split() if i]
         if ids:
             win = ids[-1]
@@ -103,7 +103,7 @@ def finish(mock, app):
     except Exception:
         app.kill()
         out, err = "", ""
-    subprocess.run(["pkill", "-x", "meridian"])
+    subprocess.run(["pkill", "-x", "agent"])
     subprocess.run(["pkill", "-f", "^sleep 31$"])
     time.sleep(1.5)
     return err
@@ -177,7 +177,7 @@ def main():
         wait(lambda: (lambda s: s if s and s["status"] == "finished" else None)(session(home)))
         time.sleep(1)
         shot("g8-before-delete")
-        root = os.path.join(home, ".local", "share", "meridian", "sessions")
+        root = os.path.join(home, ".local", "share", "agent", "sessions")
         check("session exists before delete", len(os.listdir(root)) == 1)
         x("xdotool", "mousemove", "234", "200", "click", "1")
         time.sleep(1.5)
@@ -204,7 +204,7 @@ def main():
         x("xdotool", "key", "Return")
         s = wait(lambda: (lambda s: s if s and s["status"] == "finished" else None)(session(home)), 15)
         check("command continued after the password was entered", s is not None and any("sudo-ok" in p.get("content", "") for m in s["messages"] for p in m["parts"]), s)
-        raw = open(os.path.join(home, ".local", "share", "meridian", "sessions", os.listdir(os.path.join(home, ".local", "share", "meridian", "sessions"))[0], "session.json")).read() if s else ""
+        raw = open(os.path.join(home, ".local", "share", "agent", "sessions", os.listdir(os.path.join(home, ".local", "share", "agent", "sessions"))[0], "session.json")).read() if s else ""
         check("the password was not saved", "secret" not in raw)
         finish(mock, app)
     finally:

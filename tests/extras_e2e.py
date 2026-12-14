@@ -2,7 +2,7 @@
 import json, os, subprocess, sys, tempfile, time, glob
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.environ.get("MERIDIAN_BIN", os.path.join(ROOT, "target", "release", "meridian"))
+BIN = os.environ.get("AGENT_BIN", os.path.join(ROOT, "target", "release", "agent"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 failures = []
 
@@ -16,7 +16,7 @@ def check(name, cond, detail=""):
 home = tempfile.mkdtemp(dir=os.path.expanduser("~"))
 work = os.path.join(home, "work")
 os.makedirs(work)
-cfgdir = os.path.join(home, ".config", "meridian")
+cfgdir = os.path.join(home, ".config", "agent")
 os.makedirs(cfgdir)
 env = {k: v for k, v in os.environ.items() if k.lower() not in ("http_proxy", "https_proxy", "all_proxy")}
 env.update(HOME=home, NO_COLOR="1")
@@ -60,7 +60,7 @@ def app(args, stdin="/quit\n", **kw):
 
 
 def newest():
-    fs = glob.glob(os.path.join(home, ".local", "share", "meridian", "sessions", "*", "session.json"))
+    fs = glob.glob(os.path.join(home, ".local", "share", "agent", "sessions", "*", "session.json"))
     return sorted((json.load(open(f)) for f in fs), key=lambda s: s["updated"], reverse=True)[0]
 
 

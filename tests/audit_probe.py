@@ -8,7 +8,7 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BIN = os.environ.get("MERIDIAN_BIN", "/tmp/e2e/meridian")
+BIN = os.environ.get("AGENT_BIN", "/tmp/e2e/agent")
 failures = []
 
 
@@ -21,7 +21,7 @@ def check(name, cond, detail=""):
 def setup(port, mode):
     home = tempfile.mkdtemp()
     os.chmod(home, 0o777)
-    cfgdir = os.path.join(home, ".config", "meridian")
+    cfgdir = os.path.join(home, ".config", "agent")
     os.makedirs(cfgdir)
     cfg = {"providers": [{"name": "mock", "kind": "openai", "base_url": f"http://127.0.0.1:{port}/v1", "api_key": "test-key", "model": "mock-model", "auth": "bearer"}],
            "active": "mock", "approval": "auto"}
@@ -47,7 +47,7 @@ def run_cli(home, env, first, stdin="/quit\n", timeout=90):
 
 
 def session(home):
-    root = os.path.join(home, ".local", "share", "meridian", "sessions")
+    root = os.path.join(home, ".local", "share", "agent", "sessions")
     d = os.path.join(root, os.listdir(root)[0])
     return json.load(open(os.path.join(d, "session.json"))), d
 
@@ -115,7 +115,7 @@ def stop_during_provider_call():
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=home)
         time.sleep(3)
         t0 = time.time()
-        subprocess.run(["pkill", "-INT", "-x", "meridian"])
+        subprocess.run(["pkill", "-INT", "-x", "agent"])
         end = time.time() + 8
         s = None
         while time.time() < end:
@@ -133,7 +133,7 @@ def stop_during_provider_call():
         p.communicate(timeout=15)
     finally:
         mock.terminate()
-        subprocess.run(["pkill", "-x", "meridian"])
+        subprocess.run(["pkill", "-x", "agent"])
 
 
 all_tools()

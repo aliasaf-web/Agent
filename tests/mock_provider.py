@@ -109,7 +109,7 @@ class H(BaseHTTPRequestHandler):
             ("no_such_tool", {}),
             ("run_command", {}),
             ("run_command", {"command": "rm -rf /"}),
-            ("write_file", {"path": "/etc/meridian_audit", "content": "x"}),
+            ("write_file", {"path": "/etc/agent_audit", "content": "x"}),
             ("run_command", {"command": "sleep 5", "timeout_seconds": 1}),
             ("run_command", {"command": "exit 3"}),
         ]

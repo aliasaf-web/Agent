@@ -104,14 +104,26 @@ fn xdg(var: &str, fallback: &str) -> PathBuf {
     }
 }
 
+/// Folder for this app. Earlier versions were called Meridian; their folder is still used if it exists.
+#[cfg(not(windows))]
+fn app_folder(base: PathBuf) -> PathBuf {
+    let new = base.join("agent");
+    let old = base.join("meridian");
+    if !new.exists() && old.exists() {
+        old
+    } else {
+        new
+    }
+}
+
 #[cfg(not(windows))]
 pub fn data_dir() -> PathBuf {
-    xdg("XDG_DATA_HOME", ".local/share").join("meridian")
+    app_folder(xdg("XDG_DATA_HOME", ".local/share"))
 }
 
 #[cfg(not(windows))]
 pub fn config_dir() -> PathBuf {
-    xdg("XDG_CONFIG_HOME", ".config").join("meridian")
+    app_folder(xdg("XDG_CONFIG_HOME", ".config"))
 }
 
 #[cfg(windows)]
@@ -124,12 +136,12 @@ fn app_data(var: &str, fallback: &str) -> PathBuf {
 
 #[cfg(windows)]
 pub fn data_dir() -> PathBuf {
-    app_data("LOCALAPPDATA", "AppData\\Local").join("meridian")
+    app_data("LOCALAPPDATA", "AppData\\Local").join("agent")
 }
 
 #[cfg(windows)]
 pub fn config_dir() -> PathBuf {
-    app_data("APPDATA", "AppData\\Roaming").join("meridian")
+    app_data("APPDATA", "AppData\\Roaming").join("agent")
 }
 
 pub fn atomic_write(path: &Path, data: &[u8], private: bool) -> std::io::Result<()> {

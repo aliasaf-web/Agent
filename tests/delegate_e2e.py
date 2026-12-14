@@ -2,7 +2,7 @@
 import json, os, shutil, subprocess, sys, tempfile, time, glob
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.environ.get("MERIDIAN_BIN", os.path.join(ROOT, "target", "release", "meridian"))
+BIN = os.environ.get("AGENT_BIN", os.path.join(ROOT, "target", "release", "agent"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = 18987
 failures = []
@@ -17,7 +17,7 @@ def check(name, cond, detail=""):
 home = tempfile.mkdtemp(dir=os.path.expanduser("~"))
 work = os.path.join(home, "work")
 os.makedirs(work)
-cfgdir = os.path.join(home, ".config", "meridian")
+cfgdir = os.path.join(home, ".config", "agent")
 os.makedirs(cfgdir)
 LOG = home + "/requests.log"
 env = {k: v for k, v in os.environ.items() if k.lower() not in ("http_proxy", "https_proxy", "all_proxy")}
@@ -47,7 +47,7 @@ def run(helper_first, stdin="go\n/quit\n"):
 
 
 def sessions():
-    return [json.load(open(f)) for f in glob.glob(home + "/.local/share/meridian/sessions/*/session.json")]
+    return [json.load(open(f)) for f in glob.glob(home + "/.local/share/agent/sessions/*/session.json")]
 
 
 def texts(s):
@@ -68,7 +68,7 @@ check("progress is shown", "helper started" in out and "helper finished" in out,
 check("the helper had no delegate or task-list tool", "HELPER-SAW-FORBIDDEN-TOOLS" not in final and "HELPER-SAW-FORBIDDEN-TOOLS" not in out, final)
 check("helper tokens are counted in the session", main["tokens_in"] >= 15, main["tokens_in"])
 
-shutil.rmtree(home + "/.local/share/meridian/sessions")
+shutil.rmtree(home + "/.local/share/agent/sessions")
 run(["write_file", {"path": TARGET, "content": "again\n"}])
 check("the helper's later write replaced the file", open(TARGET).read() == "again\n")
 out = run(["write_file", {"path": TARGET, "content": "x"}], stdin="/resume 1\n/undo\n/quit\n")

@@ -66,7 +66,7 @@ impl Client {
         let mut c = Client { child, stdin, lines: rx, next_id: 1, key: fingerprint(s) };
         c.request(
             "initialize",
-            json!({"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "meridian", "version": env!("CARGO_PKG_VERSION")}}),
+            json!({"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "agent", "version": env!("CARGO_PKG_VERSION")}}),
             START_WAIT,
         )?;
         c.notify("notifications/initialized")?;

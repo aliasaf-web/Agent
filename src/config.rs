@@ -142,7 +142,7 @@ impl Config {
             }
         }
         let mut v = serde_json::to_value(&c).map_err(|e| e.to_string())?;
-        v["meridian_settings"] = serde_json::json!(1);
+        v["agent_settings"] = serde_json::json!(1);
         serde_json::to_string_pretty(&v).map_err(|e| e.to_string())
     }
 
@@ -150,8 +150,8 @@ impl Config {
     /// are kept, because exports never contain keys. Returns what changed in plain words.
     pub fn import_text(&mut self, text: &str) -> Result<String, String> {
         let v: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("That is not a settings file ({}).", e))?;
-        if v.get("meridian_settings").is_none() {
-            return Err("That file was not exported from Meridian.".into());
+        if v.get("agent_settings").is_none() {
+            return Err("That file was not exported from Agent.".into());
         }
         let mut c: Config = serde_json::from_value(v).map_err(|e| format!("The settings in that file are not valid ({}).", e))?;
         if !matches!(c.approval.as_str(), "ask" | "destructive" | "auto") {
@@ -321,7 +321,7 @@ mod tests {
         let mut c = Config::default();
         assert!(c.import_text("{\"providers\": []}").is_err());
         assert!(c.import_text("nonsense").is_err());
-        assert!(c.import_text("{\"meridian_settings\":1,\"approval\":\"yolo\"}").is_err());
-        assert!(c.import_text("{\"meridian_settings\":1,\"providers\":[{\"name\":\"a\",\"kind\":\"weird\",\"base_url\":\"u\",\"model\":\"m\"}]}").is_err());
+        assert!(c.import_text("{\"agent_settings\":1,\"approval\":\"yolo\"}").is_err());
+        assert!(c.import_text("{\"agent_settings\":1,\"providers\":[{\"name\":\"a\",\"kind\":\"weird\",\"base_url\":\"u\",\"model\":\"m\"}]}").is_err());
     }
 }

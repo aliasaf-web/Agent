@@ -1,4 +1,4 @@
-//! `meridian --check`: finds the usual causes of "it does not work" and says what to do about each.
+//! `agent --check`: finds the usual causes of "it does not work" and says what to do about each.
 
 use crate::config::Config;
 use crate::{provider, sandbox, util};
@@ -16,7 +16,7 @@ fn line(ok: Option<bool>, text: &str) {
 fn check_service(label: &str, p: &crate::config::Provider, problems: &mut u32) {
     println!("\n{} \"{}\" ({}, model {})", label, p.name, p.kind, p.model);
     if p.key().is_empty() && p.auth != "none" {
-        line(Some(false), "No API key is saved. Open Settings (or run meridian --setup) and enter it.");
+        line(Some(false), "No API key is saved. Open Settings (or run agent --setup) and enter it.");
         *problems += 1;
         return;
     }
@@ -36,7 +36,7 @@ fn check_service(label: &str, p: &crate::config::Provider, problems: &mut u32) {
 
 pub fn run(cfg: &Config) -> i32 {
     let mut problems = 0u32;
-    println!("Meridian {} check", env!("CARGO_PKG_VERSION"));
+    println!("Agent {} check", env!("CARGO_PKG_VERSION"));
 
     println!("\nThis computer");
     #[cfg(windows)]
@@ -48,7 +48,7 @@ pub fn run(cfg: &Config) -> i32 {
         .unwrap_or_else(|| "unknown".into());
     line(None, &format!("{} on {}", os, std::env::consts::ARCH));
     let display = std::env::var("WAYLAND_DISPLAY").is_ok() || std::env::var("DISPLAY").is_ok();
-    line(None, if display { "A graphical session is available, so the window (meridian --gui) can open." } else { "No graphical session was found. The terminal version works; the window needs a desktop." });
+    line(None, if display { "A graphical session is available, so the window (agent --gui) can open." } else { "No graphical session was found. The terminal version works; the window needs a desktop." });
     let dirs = [("settings folder", util::config_dir()), ("data folder", util::data_dir())];
     for (name, d) in dirs {
         let ok = std::fs::create_dir_all(&d).is_ok() && {
@@ -72,7 +72,7 @@ pub fn run(cfg: &Config) -> i32 {
         line(None, "This kernel cannot enforce folder confinement, so plan mode and confined mode will refuse to run commands. Everything else works.");
     }
     let sudo = Path::new("/usr/bin/sudo").exists();
-    let helper = Path::new("/usr/lib/meridian/askpass").exists();
+    let helper = Path::new("/usr/lib/agent/askpass").exists();
     if sudo && helper {
         line(Some(true), "Administrator commands can ask for your password through the app.");
     } else if !sudo {
@@ -83,7 +83,7 @@ pub fn run(cfg: &Config) -> i32 {
 
     if cfg.providers.is_empty() {
         println!("\nServices");
-        line(Some(false), "No service is set up yet. Run meridian --setup (or open Settings) and add one.");
+        line(Some(false), "No service is set up yet. Run agent --setup (or open Settings) and add one.");
         problems += 1;
     } else {
         if let Some(p) = cfg.active_provider() {
@@ -117,7 +117,7 @@ pub fn run(cfg: &Config) -> i32 {
     if problems == 0 {
         println!("No problems found.");
     } else {
-        println!("{} problem(s) found. Fix the lines marked PROBLEM and run meridian --check again.", problems);
+        println!("{} problem(s) found. Fix the lines marked PROBLEM and run agent --check again.", problems);
     }
     if problems == 0 { 0 } else { 1 }
 }

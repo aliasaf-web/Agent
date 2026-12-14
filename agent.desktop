@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Meridian
+Name=Agent
 GenericName=AI agent
 Comment=A general-purpose AI agent that works on your computer
-Exec=meridian --gui
-Icon=meridian
+Exec=agent --gui
+Icon=agent
 Terminal=false
 Categories=Utility;
 Keywords=AI;agent;assistant;

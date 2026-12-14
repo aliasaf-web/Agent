@@ -2,7 +2,7 @@
 import base64, json, os, subprocess, sys, tempfile, time, glob
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.environ.get("MERIDIAN_BIN", os.path.join(ROOT, "target", "release", "meridian"))
+BIN = os.environ.get("AGENT_BIN", os.path.join(ROOT, "target", "release", "agent"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = 18984
 failures = []
@@ -17,7 +17,7 @@ def check(name, cond, detail=""):
 home = tempfile.mkdtemp(dir=os.path.expanduser("~"))
 work = os.path.join(home, "work")
 os.makedirs(work)
-cfgdir = os.path.join(home, ".config", "meridian")
+cfgdir = os.path.join(home, ".config", "agent")
 os.makedirs(cfgdir)
 APPKEY = "test-key"
 json.dump({"providers": [{"name": "mock", "kind": "openai", "base_url": f"http://127.0.0.1:{PORT}/v1", "api_key": APPKEY, "model": "m", "auth": "bearer"}],
@@ -52,7 +52,7 @@ def requests():
 
 
 def newest():
-    fs = glob.glob(home + "/.local/share/meridian/sessions/*/session.json")
+    fs = glob.glob(home + "/.local/share/agent/sessions/*/session.json")
     return sorted((json.load(open(f)) for f in fs), key=lambda s: s["updated"], reverse=True)[0]
 
 
@@ -114,7 +114,7 @@ check("edit: new text, picture kept", "Second look" in t and any(x["type"] == "i
 
 # duplicate copies pictures
 out = app([], stdin=f"/duplicate {num}\n/quit\n")
-dups = [x for x in [json.load(open(f)) for f in glob.glob(home + "/.local/share/meridian/sessions/*/session.json")] if x["title"].startswith("Copy of")]
+dups = [x for x in [json.load(open(f)) for f in glob.glob(home + "/.local/share/agent/sessions/*/session.json")] if x["title"].startswith("Copy of")]
 ok = bool(dups) and all(os.path.exists(p["file"]) and dups[0]["id"] in p["file"] for m in dups[0]["messages"] for p in m["parts"] if p["type"] == "image")
 check("duplicate: the copy has its own picture files", ok, dups[:1])
 

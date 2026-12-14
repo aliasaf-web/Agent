@@ -1,8 +1,8 @@
-# Meridian: when something goes wrong
+# Agent: when something goes wrong
 
 Start with the check. Open a Terminal and type:
 
-    meridian --check
+    agent --check
 
 It tests your service and key, the backup service, the folders, whether a window can open, and which safety features your computer supports. It says what to fix.
 
@@ -34,14 +34,14 @@ The app shortens older parts by itself. If it says it cannot do so safely, start
 **"Paused: ..."**
 Nothing is lost. Press Continue (terminal: /continue) or send a new message.
 
-**"meridian will not run as root"**
+**"agent will not run as root"**
 Start it as your normal user, not with sudo. It asks for administrator rights only when a task needs them.
 
 ## The window does not open
 
-- Run `meridian --check` and read the "window" line.
-- Start it from a Terminal with `meridian --gui` and read what it prints.
-- On a computer with no screen (a server, or over SSH) use the terminal version: just `meridian`.
+- Run `agent --check` and read the "window" line.
+- Start it from a Terminal with `agent --gui` and read what it prints.
+- On a computer with no screen (a server, or over SSH) use the terminal version: just `agent`.
 
 ## Files and folders
 
@@ -56,11 +56,11 @@ Confined mode cannot read your own program folders. Turn confined mode off for j
 
 ## Administrator tasks (sudo)
 
-If a command needs a password, the app opens its own password window. If that does not appear, run `meridian --check` and read the "sudo" line. The password is never saved or shown to the AI.
+If a command needs a password, the app opens its own password window. If that does not appear, run `agent --check` and read the "sudo" line. The password is never saved or shown to the AI.
 
 ## MCP programs
 
-`meridian --check` lists each program and whether it started. Common causes: the command is not installed (for example `npx` needs Node.js), a wrong path, or a missing key in the program's environment (/mcp env NAME KEY=value). MCP is switched off in confined mode.
+`agent --check` lists each program and whether it started. Common causes: the command is not installed (for example `npx` needs Node.js), a wrong path, or a missing key in the program's environment (/mcp env NAME KEY=value). MCP is switched off in confined mode.
 
 ## Hidden values the agent needs
 
@@ -68,11 +68,11 @@ Passwords and keys are hidden from the agent by default. If a job needs the agen
 
 ## Where things are stored
 
-- Settings: ~/.config/meridian/config.json
-- Sessions and memory: ~/.local/share/meridian
+- Settings: ~/.config/agent/config.json
+- Sessions and memory: ~/.local/share/agent
 
-Export your settings first (Settings, Export) before deleting anything. To start completely fresh, close Meridian and delete those two folders.
+Export your settings first (Settings, Export) before deleting anything. To start completely fresh, close Agent and delete those two folders.
 
 ## Still stuck
 
-Run `meridian --check`, copy the troubleshooting details, and ask for help with both pasted in.
+Run `agent --check`, copy the troubleshooting details, and ask for help with both pasted in.

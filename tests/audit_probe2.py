@@ -6,7 +6,7 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BIN = os.environ.get("MERIDIAN_BIN", "/tmp/e2e/meridian")
+BIN = os.environ.get("AGENT_BIN", "/tmp/e2e/agent")
 DISPLAY = ":99"
 failures = []
 
@@ -20,7 +20,7 @@ def check(name, cond, detail=""):
 def setup(port, approval, mode=""):
     home = tempfile.mkdtemp()
     os.chmod(home, 0o777)
-    cfgdir = os.path.join(home, ".config", "meridian")
+    cfgdir = os.path.join(home, ".config", "agent")
     os.makedirs(cfgdir)
     cfg = {"providers": [{"name": "mock", "kind": "openai", "base_url": f"http://127.0.0.1:{port}/v1", "api_key": "test-key", "model": "mock-model", "auth": "bearer"}],
            "active": "mock", "approval": approval}
@@ -32,7 +32,7 @@ def setup(port, approval, mode=""):
 
 
 def session(home):
-    root = os.path.join(home, ".local", "share", "meridian", "sessions")
+    root = os.path.join(home, ".local", "share", "agent", "sessions")
     d = os.path.join(root, os.listdir(root)[0])
     return json.load(open(os.path.join(d, "session.json")))
 
@@ -55,13 +55,13 @@ def steering_vs_approval():
         p.communicate(timeout=15)
     finally:
         mock.terminate()
-        subprocess.run(["pkill", "-x", "meridian"])
+        subprocess.run(["pkill", "-x", "agent"])
 
 
 def output_limit_honesty():
     home = tempfile.mkdtemp()
     os.chmod(home, 0o777)
-    cfgdir = os.path.join(home, ".config", "meridian")
+    cfgdir = os.path.join(home, ".config", "agent")
     os.makedirs(cfgdir)
     cfg = {"providers": [{"name": "mock", "kind": "anthropic", "base_url": "http://127.0.0.1:18993", "api_key": "test-key", "model": "nolimit", "auth": "header"}], "active": "mock", "approval": "auto"}
     json.dump(cfg, open(os.path.join(cfgdir, "config.json"), "w"))
@@ -91,7 +91,7 @@ def stale_click():
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         win = None
         for _ in range(40):
-            ids = x("xdotool", "search", "--name", "Meridian").stdout.split()
+            ids = x("xdotool", "search", "--name", "Agent").stdout.split()
             if ids:
                 win = ids[-1]
                 break
@@ -112,7 +112,7 @@ def stale_click():
         s = session(home)
         texts = [pp["text"] for m in s["messages"] if m["role"] == "user" for pp in m["parts"] if pp["type"] == "text"]
         check("an old approval click does not leak into the next task as a message", "y" not in texts and "n" not in texts, texts)
-        subprocess.run(["pkill", "-x", "meridian"])
+        subprocess.run(["pkill", "-x", "agent"])
     finally:
         mock.terminate()
         xvfb.terminate()

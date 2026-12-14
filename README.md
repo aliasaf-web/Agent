@@ -1,16 +1,16 @@
-# Meridian
+# Agent
 
 A general-purpose AI agent for the terminal. It works with any service that speaks the OpenAI or Anthropic format, including your own server. It runs commands, reads, writes and edits files, and fetches web pages, until the task is finished or you stop it.
 
 ## Install on Debian 13 (step by step)
 
-1. Download `meridian_0.1.0_amd64.deb` to your Downloads folder.
+1. Download `agent_0.1.0_amd64.deb` to your Downloads folder.
 2. Open the **Terminal** program.
 3. Type this and press Enter (it asks for your password; nothing shows while you type it):
 
-       sudo apt install ~/Downloads/meridian_0.1.0_amd64.deb
+       sudo apt install ~/Downloads/agent_0.1.0_amd64.deb
 
-4. Open **Meridian** from your applications menu. A window opens. (If you prefer the terminal, type `meridian` instead.)
+4. Open **Agent** from your applications menu. A window opens. (If you prefer the terminal, type `agent` instead.)
 5. The first time, the window asks you to connect a service: its kind, web address, your key, and the model. Your key is saved in a file only you can read.
 
 ## Using it
@@ -24,17 +24,17 @@ In the window or the terminal, type what you want done and press Enter. While it
 
 ## Administrator tasks
 
-When an approved command needs administrator rights (sudo), Meridian asks for your password in a small window (or in the terminal). The password goes directly to sudo, is not stored or logged, and is never shown to the agent.
+When an approved command needs administrator rights (sudo), Agent asks for your password in a small window (or in the terminal). The password goes directly to sudo, is not stored or logged, and is never shown to the agent.
 
 ## Web requests
 
-In the default mode Meridian asks before fetching an address on your own computer or network, an address with a login or a lot of data in it, or any address after it has seen suspicious text in the same run.
+In the default mode Agent asks before fetching an address on your own computer or network, an address with a login or a lot of data in it, or any address after it has seen suspicious text in the same run.
 
 ## Uninstall
 
-    sudo apt remove meridian
+    sudo apt remove agent
 
-Your sessions, memory and settings stay in `~/.local/share/meridian` and `~/.config/meridian`. Delete those two folders to remove them.
+Your sessions, memory and settings stay in `~/.local/share/agent` and `~/.config/agent`. Delete those two folders to remove them.
 
 ## What it never does
 
@@ -46,11 +46,11 @@ No telemetry. The only network traffic is to the provider you choose (your messa
 
 ## Known gaps in this version
 
-See the changelog in `/usr/share/doc/meridian/`.
+See the changelog in `/usr/share/doc/agent/`.
 
 ## The window
 
-The window is a native GTK4 window, the same toolkit Debian's own desktop apps use. Closing it while a task runs stops the task safely; everything is saved. The terminal version is still available by typing `meridian` in a terminal.
+The window is a native GTK4 window, the same toolkit Debian's own desktop apps use. Closing it while a task runs stops the task safely; everything is saved. The terminal version is still available by typing `agent` in a terminal.
 
 
 ## Plan mode and confined mode
@@ -67,7 +67,7 @@ Rename, copy and search sessions from the sidebar. Retry or Edit one of your mes
 
 ## Backup service, task list and the check command
 
-Settings, Backup service (or /fallback <name>): a second service the agent switches to when the main one fails. The task list appears above the message box while the agent works on a multi-step job. Run meridian --check at any time to test the setup and get a plain list of what to fix.
+Settings, Backup service (or /fallback <name>): a second service the agent switches to when the main one fails. The task list appears above the message box while the agent works on a multi-step job. Run agent --check at any time to test the setup and get a plain list of what to fix.
 
 
 ## Attachments
@@ -84,4 +84,4 @@ For a side job the agent can start a helper. The helper has its own short conver
 
 ## When something goes wrong
 
-Run `meridian --check` first. TROUBLESHOOTING.md (installed with the app in /usr/share/doc/meridian) explains each message in plain steps.
+Run `agent --check` first. TROUBLESHOOTING.md (installed with the app in /usr/share/doc/agent) explains each message in plain steps.

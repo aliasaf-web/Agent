@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, feature = "window-only"), windows_subsystem = "windows")]
+
 mod agent;
 #[cfg(unix)]
 mod askpass;
@@ -72,9 +74,9 @@ Anything else you type is sent to the agent. You can type while it works to add
 information. Press Ctrl-C once to stop a run; everything done so far is saved.";
 
 fn usage() {
-    println!("meridian {}", VERSION);
+    println!("agent {}", VERSION);
     println!("A general-purpose AI agent for the terminal.\n");
-    println!("Usage: meridian [options] [first message]\n");
+    println!("Usage: agent [options] [first message]\n");
     println!("Options:");
     println!("  --gui        open the window (default is this terminal)");
     println!("  --setup      add or change a provider");
@@ -91,7 +93,7 @@ fn main() {
         std::process::exit(askpass::helper(&args[1..]));
     }
     if args.iter().any(|a| a == "--version" || a == "-V") {
-        println!("meridian {}", VERSION);
+        println!("agent {}", VERSION);
         return;
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
@@ -100,11 +102,11 @@ fn main() {
     }
     #[cfg(unix)]
     if unsafe { libc::geteuid() } == 0 {
-        eprintln!("meridian will not run as root. Start it as your normal user; it asks for privileges only when a task needs them.");
+        eprintln!("agent will not run as root. Start it as your normal user; it asks for privileges only when a task needs them.");
         std::process::exit(1);
     }
     util::init_color();
-    let gui_mode = args.iter().any(|a| a == "--gui");
+    let gui_mode = cfg!(feature = "window-only") || args.iter().any(|a| a == "--gui");
     let mut cfg = match Config::load() {
         Ok(c) => c,
         Err(e) => {
@@ -117,7 +119,7 @@ fn main() {
     }
     if let Some(i) = args.iter().position(|a| a == "--import") {
         let Some(file) = args.get(i + 1) else {
-            eprintln!("{}", util::error("Give the file to import, for example: meridian --import my-settings.json"));
+            eprintln!("{}", util::error("Give the file to import, for example: agent --import my-settings.json"));
             std::process::exit(1);
         };
         let result = std::fs::read_to_string(file)
@@ -171,7 +173,7 @@ fn main() {
         }
     });
 
-    println!("{} {}", util::bold("Meridian"), util::dim(VERSION));
+    println!("{} {}", util::bold("Agent"), util::dim(VERSION));
     if (cfg.providers.is_empty() || args.iter().any(|a| a == "--setup")) && !setup(&mut cfg, &rx) && cfg.providers.is_empty() {
         return;
     }
@@ -200,7 +202,7 @@ fn main() {
         submit(&mut sess, &cfg, &rx, &text);
     }
     loop {
-        print!("\n{} ", util::bold("meridian>"));
+        print!("\n{} ", util::bold("agent>"));
         util::flush();
         let Some(line) = read_input(&rx) else { break };
         let line = line.trim().to_string();

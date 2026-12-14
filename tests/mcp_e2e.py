@@ -2,7 +2,7 @@
 import json, os, subprocess, sys, tempfile, time, glob
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.environ.get("MERIDIAN_BIN", os.path.join(ROOT, "target", "release", "meridian"))
+BIN = os.environ.get("AGENT_BIN", os.path.join(ROOT, "target", "release", "agent"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = 18986
 failures = []
@@ -17,7 +17,7 @@ def check(name, cond, detail=""):
 home = tempfile.mkdtemp(dir=os.path.expanduser("~"))
 work = os.path.join(home, "work")
 os.makedirs(work)
-cfgdir = os.path.join(home, ".config", "meridian")
+cfgdir = os.path.join(home, ".config", "agent")
 os.makedirs(cfgdir)
 MARK = os.path.join(home, "mark.txt")
 mock = os.path.join(HERE, "mock_mcp.py")
@@ -77,7 +77,7 @@ def app_answering(args, steps, answer):
 
 
 def results():
-    fs = glob.glob(home + "/.local/share/meridian/sessions/*/session.json")
+    fs = glob.glob(home + "/.local/share/agent/sessions/*/session.json")
     s = json.load(open(max(fs, key=os.path.getmtime)))
     return [p["content"] for m in s["messages"] for p in m["parts"] if p["type"] == "tool_result"]
 

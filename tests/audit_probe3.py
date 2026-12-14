@@ -6,7 +6,7 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BIN = os.environ.get("MERIDIAN_BIN", "/tmp/e2e/meridian")
+BIN = os.environ.get("AGENT_BIN", "/tmp/e2e/agent")
 failures = []
 
 
@@ -19,7 +19,7 @@ def check(name, cond, detail=""):
 def setup(port, mode, approval="destructive"):
     home = tempfile.mkdtemp()
     os.chmod(home, 0o777)
-    cfgdir = os.path.join(home, ".config", "meridian")
+    cfgdir = os.path.join(home, ".config", "agent")
     os.makedirs(cfgdir)
     cfg = {"providers": [{"name": "mock", "kind": "openai", "base_url": f"http://127.0.0.1:{port}/v1", "api_key": "test-key", "model": "mock-model", "auth": "bearer"}],
            "active": "mock", "approval": approval}
@@ -41,7 +41,7 @@ def start(home, first):
 
 
 def session_text(home):
-    root = os.path.join(home, ".local", "share", "meridian", "sessions")
+    root = os.path.join(home, ".local", "share", "agent", "sessions")
     d = os.path.join(root, os.listdir(root)[0])
     return open(os.path.join(d, "session.json")).read() + open(os.path.join(d, "journal.jsonl")).read(), json.load(open(os.path.join(d, "session.json")))
 
@@ -70,7 +70,7 @@ def sudo_flow(password, port):
         return out, raw, result_of(s)
     finally:
         mock.terminate()
-        subprocess.run(["pkill", "-x", "meridian"])
+        subprocess.run(["pkill", "-x", "agent"])
 
 
 def fetch_flow(answer, port):
@@ -85,7 +85,7 @@ def fetch_flow(answer, port):
         return out, result_of(s)
     finally:
         mock.terminate()
-        subprocess.run(["pkill", "-x", "meridian"])
+        subprocess.run(["pkill", "-x", "agent"])
 
 
 out, raw, res = sudo_flow("secret", 18995)
@@ -108,12 +108,12 @@ def plain_run(mode, port, first):
         send(p, "/log", 1)
         send(p, "/quit", 1)
         out, _ = p.communicate(timeout=20)
-        root = os.path.join(home, ".local", "share", "meridian", "sessions")
+        root = os.path.join(home, ".local", "share", "agent", "sessions")
         d = os.path.join(root, os.listdir(root)[0])
         return home, out, json.load(open(os.path.join(d, "session.json")))
     finally:
         mock.terminate()
-        subprocess.run(["pkill", "-x", "meridian"])
+        subprocess.run(["pkill", "-x", "agent"])
 
 
 home, out, s = plain_run("gemini", 18999, "gemini style")
@@ -125,7 +125,7 @@ res = [pp["content"] for m in s["messages"] for pp in m["parts"] if pp["type"] =
 check("both commands produced their output", any("first" in r for r in res) and any("second" in r for r in res), res)
 home, out, s = plain_run("empty", 19000, "say something")
 check("an empty reply is explained with its finish reason", "empty answer (finish reason: stop)" in out, out[-500:])
-check("the exact reply was written to the log", "EMPTY REPLY" in open(os.path.join(home, ".local", "share", "meridian", "provider.log")).read())
-check("the log never contains the key", "test-key" not in open(os.path.join(home, ".local", "share", "meridian", "provider.log")).read())
+check("the exact reply was written to the log", "EMPTY REPLY" in open(os.path.join(home, ".local", "share", "agent", "provider.log")).read())
+check("the log never contains the key", "test-key" not in open(os.path.join(home, ".local", "share", "agent", "provider.log")).read())
 print("\n%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

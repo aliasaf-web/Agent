@@ -962,7 +962,7 @@ fn fetch_url(ctx: &mut Ctx, input: &Value) -> (String, bool) {
         if !approve(ctx, &what, risk.is_some()) {
             return ("The user did not approve this web request. Nothing was fetched.".into(), true);
         }
-        let r = match agent.get(&current).set("user-agent", "meridian/0.5").call() {
+        let r = match agent.get(&current).set("user-agent", "agent/0.5").call() {
             Ok(r) => r,
             Err(ureq::Error::Status(code, r)) => {
                 let body = r.into_string().unwrap_or_default();

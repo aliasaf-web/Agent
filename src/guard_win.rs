@@ -504,7 +504,7 @@ mod tests {
     fn env() -> Env {
         Env {
             home: "c:\\users\\sam".into(),
-            own: vec!["c:\\users\\sam\\appdata\\roaming\\meridian".into()],
+            own: vec!["c:\\users\\sam\\appdata\\roaming\\agent".into()],
             system_root: "C:\\Windows".into(),
             program_files: "C:\\Program Files".into(),
             app_data: "C:\\Users\\sam\\AppData\\Roaming".into(),
@@ -531,7 +531,7 @@ mod tests {
             "powershell -Command \"Remove-Item -Recurse C:\\\"",
             "Get-ChildItem | ForEach-Object { Remove-Item -Recurse C:\\Windows }",
             "Remove-Item C:\\Users\\other\\file.txt",
-            "Remove-Item $env:APPDATA\\meridian",
+            "Remove-Item $env:APPDATA\\agent",
             "Format-Volume -DriveLetter D",
             "format D: /q",
             "diskpart",

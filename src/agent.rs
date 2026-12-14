@@ -16,7 +16,7 @@ const RETRY_DELAYS: [u64; 6] = [2, 4, 8, 16, 32, 60];
 pub fn build_system(cfg: &Config, sess: &Session, facts: &str) -> String {
     let cwd = PathBuf::from(&sess.cwd);
     let mut s = String::from(
-        "You are an AI agent running on the user's own computer through the Meridian app. You can run commands and read, write and edit files with the tools provided, and fetch web pages.\n\n\
+        "You are an AI agent running on the user's own computer through the Agent app. You can run commands and read, write and edit files with the tools provided, and fetch web pages.\n\n\
 How to work:\n\
 - Carry the task through to the end. Only stop to ask when you need something that only the user can tell you.\n\
 - Check results with tools before saying something is done: run the test, re-read the file, inspect the output. Report what the tools actually showed. Never claim an action succeeded without evidence; if an outcome is unknown, say it is unknown.\n\

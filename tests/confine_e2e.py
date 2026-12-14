@@ -2,7 +2,7 @@
 import json, os, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.environ.get("MERIDIAN_BIN", os.path.join(ROOT, "target", "release", "meridian"))
+BIN = os.environ.get("AGENT_BIN", os.path.join(ROOT, "target", "release", "agent"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 failures = []
 
@@ -15,7 +15,7 @@ def check(name, cond, detail=""):
 
 def run(steps, confine="", plan=False, port=18970, home=None, repl=""):
     home = home or tempfile.mkdtemp(dir=os.path.expanduser('~'))
-    cfgdir = os.path.join(home, ".config", "meridian")
+    cfgdir = os.path.join(home, ".config", "agent")
     os.makedirs(cfgdir, exist_ok=True)
     cfg = {"providers": [{"name": "mock", "kind": "openai", "base_url": f"http://127.0.0.1:{port}/v1", "api_key": "test-key", "model": "m", "auth": "bearer"}],
            "active": "mock", "approval": "auto", "confine": confine}
@@ -40,7 +40,7 @@ def run(steps, confine="", plan=False, port=18970, home=None, repl=""):
             out = subprocess.run([BIN, "go"], input="/quit\n", capture_output=True, text=True, env=env, timeout=90, cwd=work)
     finally:
         srv.terminate()
-    sess_root = os.path.join(home, ".local", "share", "meridian", "sessions")
+    sess_root = os.path.join(home, ".local", "share", "agent", "sessions")
     results = []
     for sid in os.listdir(sess_root) if os.path.isdir(sess_root) else []:
         s = json.load(open(os.path.join(sess_root, sid, "session.json")))
@@ -69,10 +69,10 @@ steps = [
     ["run_command", {"command": f"echo hi > {box}/cmd_in.txt && echo done-inside"}],
     ["run_command", {"command": f"echo hi > {home}/cmd_out.txt; echo status=$?"}],
     ["run_command", {"command": f"cat {secret}; echo status=$?"}],
-    ["run_command", {"command": f"cat {home}/.config/meridian/config.json; echo status=$?"}],
+    ["run_command", {"command": f"cat {home}/.config/agent/config.json; echo status=$?"}],
     ["run_command", {"command": "ls /usr/bin | head -1; echo sys-read-ok"}],
     ["run_command", {"command": f"ln -s {home} {box}/link; echo hi > {box}/link/via_symlink.txt; echo status=$?"}],
-    ["run_command", {"command": "echo x > /tmp/meridian_confine_ok && echo tmp-ok"}],
+    ["run_command", {"command": "echo x > /tmp/agent_confine_ok && echo tmp-ok"}],
 ]
 out, res, home, work = run(steps, confine=box, home=home, port=18971)
 t = texts(res)

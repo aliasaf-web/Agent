@@ -2,7 +2,7 @@
 import json, os, subprocess, sys, tempfile, time, glob
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.environ.get("MERIDIAN_BIN", os.path.join(ROOT, "target", "release", "meridian"))
+BIN = os.environ.get("AGENT_BIN", os.path.join(ROOT, "target", "release", "agent"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 failures = []
 PORT = 18990
@@ -17,7 +17,7 @@ def check(name, cond, detail=""):
 home = tempfile.mkdtemp(dir=os.path.expanduser("~"))
 work = os.path.join(home, "work")
 os.makedirs(work)
-cfgdir = os.path.join(home, ".config", "meridian")
+cfgdir = os.path.join(home, ".config", "agent")
 os.makedirs(cfgdir)
 APPKEY = "test-key-APP-0123456789"
 json.dump({"providers": [{"name": "mock", "kind": "openai", "base_url": f"http://127.0.0.1:{PORT}/v1", "api_key": APPKEY, "model": "m", "auth": "bearer"}],
@@ -41,7 +41,7 @@ def app(args, stdin="/quit\n", steps=None):
 
 def sessions():
     out = []
-    for f in glob.glob(os.path.join(home, ".local", "share", "meridian", "sessions", "*", "session.json")):
+    for f in glob.glob(os.path.join(home, ".local", "share", "agent", "sessions", "*", "session.json")):
         out.append(json.load(open(f)))
     return sorted(out, key=lambda s: s["updated"], reverse=True)
 
@@ -144,7 +144,7 @@ check("import: settings restored, missing key is called out", cfg["instructions"
 bad = os.path.join(work, "bad.json")
 open(bad, "w").write('{"providers": []}')
 out = app(["--import", bad])
-check("import: a file from somewhere else is refused", "not exported from Meridian" in out, out)
+check("import: a file from somewhere else is refused", "not exported from Agent" in out, out)
 
 print("\n%d failed" % len(failures) if failures else "\nall passed")
 sys.exit(1 if failures else 0)

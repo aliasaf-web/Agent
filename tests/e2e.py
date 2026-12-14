@@ -6,7 +6,7 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.environ.get("MERIDIAN_BIN", os.path.join(ROOT, "target", "release", "meridian"))
+BIN = os.environ.get("AGENT_BIN", os.path.join(ROOT, "target", "release", "agent"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 failures = []
 
@@ -19,7 +19,7 @@ def check(name, cond, detail=""):
 
 def scenario(kind, port, mode):
     home = tempfile.mkdtemp()
-    cfgdir = os.path.join(home, ".config", "meridian")
+    cfgdir = os.path.join(home, ".config", "agent")
     os.makedirs(cfgdir)
     key_header = "bearer" if kind == "openai" else "header"
     cfg = {"providers": [{"name": "mock", "kind": kind, "base_url": f"http://127.0.0.1:{port}" + ("/v1" if kind == "openai" else ""),
@@ -39,7 +39,7 @@ def scenario(kind, port, mode):
     check(f"{label}: tool ran and output shown", "hello-from-tool" in out.stdout, out.stdout + out.stderr)
     check(f"{label}: final answer streamed", "Finished: hello-from-tool" in out.stdout, out.stdout)
     check(f"{label}: run marked finished", "finished" in out.stdout)
-    sess_root = os.path.join(home, ".local", "share", "meridian", "sessions")
+    sess_root = os.path.join(home, ".local", "share", "agent", "sessions")
     ids = os.listdir(sess_root) if os.path.isdir(sess_root) else []
     check(f"{label}: session saved", len(ids) == 1)
     if ids:
@@ -58,7 +58,7 @@ def scenario(kind, port, mode):
 def bad_key():
     port = 18931
     home = tempfile.mkdtemp()
-    cfgdir = os.path.join(home, ".config", "meridian")
+    cfgdir = os.path.join(home, ".config", "agent")
     os.makedirs(cfgdir)
     cfg = {"providers": [{"name": "mock", "kind": "openai", "base_url": f"http://127.0.0.1:{port}/v1", "api_key": "wrong", "model": "mock-model", "auth": "bearer"}],
            "active": "mock", "approval": "auto"}
@@ -79,7 +79,7 @@ def bad_key():
 
 def slow_setup(port):
     home = tempfile.mkdtemp()
-    cfgdir = os.path.join(home, ".config", "meridian")
+    cfgdir = os.path.join(home, ".config", "agent")
     os.makedirs(cfgdir)
     cfg = {"providers": [{"name": "mock", "kind": "openai", "base_url": f"http://127.0.0.1:{port}/v1", "api_key": "test-key", "model": "mock-model", "auth": "bearer"}],
            "active": "mock", "approval": "auto"}
@@ -92,7 +92,7 @@ def slow_setup(port):
 
 
 def session_json(home):
-    root = os.path.join(home, ".local", "share", "meridian", "sessions")
+    root = os.path.join(home, ".local", "share", "agent", "sessions")
     ids = os.listdir(root)
     return json.load(open(os.path.join(root, ids[0], "session.json"))), os.path.join(root, ids[0])
 
@@ -154,7 +154,7 @@ def safety():
 
 def root_refusal_and_flags():
     out = subprocess.run([BIN, "--version"], capture_output=True, text=True)
-    check("version flag", out.stdout.startswith("meridian "))
+    check("version flag", out.stdout.startswith("agent "))
 
 
 if __name__ == "__main__":

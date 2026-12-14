@@ -12,7 +12,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const APP_ID: &str = "org.meridian.Agent";
+const APP_ID: &str = "org.agent.Agent";
 
 const CSS: &str = "
 .sidebar { background: alpha(@theme_fg_color, 0.04); }
@@ -1521,7 +1521,7 @@ fn open_settings(ui: &Rc<Ui>, first: bool) {
         let win = win.clone();
         diag.connect_clicked(move |_| {
             let tail = util::diag_tail(60);
-            let text = format!("Meridian {}\n{}", env!("CARGO_PKG_VERSION"), if tail.is_empty() { "(the log is empty)".to_string() } else { tail });
+            let text = format!("Agent {}\n{}", env!("CARGO_PKG_VERSION"), if tail.is_empty() { "(the log is empty)".to_string() } else { tail });
             win.clipboard().set_text(&text);
             msg.remove_css_class("bad");
             msg.set_text("Copied. Paste it into your message.");
@@ -1531,7 +1531,7 @@ fn open_settings(ui: &Rc<Ui>, first: bool) {
     {
         let (sh, msg, win) = (sh.clone(), msg.clone(), win.clone());
         exp_btn.connect_clicked(move |_| {
-            let dialog = gtk::FileDialog::builder().title("Export settings").initial_name("meridian-settings.json").modal(true).build();
+            let dialog = gtk::FileDialog::builder().title("Export settings").initial_name("agent-settings.json").modal(true).build();
             let (sh, msg) = (sh.clone(), msg.clone());
             dialog.save(Some(&win), gio::Cancellable::NONE, move |res| {
                 let Ok(file) = res else { return };
@@ -1819,7 +1819,7 @@ fn build_window(app: &gtk::Application, sh: Arc<Shared>) {
     if let Some(display) = gdk::Display::default() {
         gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     }
-    let win = gtk::ApplicationWindow::builder().application(app).title("Meridian").default_width(1120).default_height(780).build();
+    let win = gtk::ApplicationWindow::builder().application(app).title("Agent").default_width(1120).default_height(780).build();
 
     let title = gtk::Label::builder().label("New session").ellipsize(pango::EllipsizeMode::End).build();
     title.add_css_class("heading");
@@ -1857,7 +1857,7 @@ fn build_window(app: &gtk::Application, sh: Arc<Shared>) {
     ver.add_css_class("hint");
     ver.set_margin_start(14);
     ver.set_margin_bottom(10);
-    let brand = gtk::Label::builder().label("Meridian").xalign(0.0).build();
+    let brand = gtk::Label::builder().label("Agent").xalign(0.0).build();
     brand.add_css_class("brand");
     brand.set_margin_top(14);
     brand.set_margin_start(14);
@@ -2134,7 +2134,7 @@ pub fn run(cfg: Config) -> i32 {
     if gtk::init().is_err() {
         eprintln!(
             "{}",
-            util::error("no display is available, so the window cannot open. Use the terminal version by starting `meridian` without options.")
+            util::error("no display is available, so the window cannot open. Use the terminal version by starting `agent` without options.")
         );
         return 1;
     }
@@ -2157,7 +2157,7 @@ pub fn run(cfg: Config) -> i32 {
     let app = gtk::Application::builder().application_id(APP_ID).build();
     let shared = sh.clone();
     app.connect_activate(move |app| build_window(app, shared.clone()));
-    let _ = app.run_with_args(&["meridian"]);
+    let _ = app.run_with_args(&["agent"]);
     askpass::cleanup();
     0
 }

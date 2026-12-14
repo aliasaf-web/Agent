@@ -2,12 +2,11 @@ name: Windows build
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
-    defaults:
-      run:
-        shell: msys2 {0}
     steps:
       - uses: actions/checkout@v4
       - uses: msys2/setup-msys2@v2
@@ -19,7 +18,43 @@ jobs:
             mingw-w64-ucrt-x86_64-gtk4
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-gcc
-      - name: Build
-        run: cargo build --release 2>&1
+            mingw-w64-ucrt-x86_64-adwaita-icon-theme
       - name: Unit tests
+        shell: msys2 {0}
         run: cargo test --release 2>&1
+      - name: Build and collect files
+        shell: msys2 {0}
+        run: ./windows/stage.sh 2>&1
+      - name: Windows end-to-end tests
+        shell: pwsh
+        env:
+          PATH_EXTRA: dist\bin
+        run: |
+          $env:PATH = "$PWD\dist\bin;$env:PATH"
+          python tests/win_e2e.py
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc "/DAppVersion=$ver" windows\agent.iss
+          Get-ChildItem out
+      - name: Test the installer
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\agent-installed"
+          Start-Process -Wait out\Agent-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$dir"
+          if (-not (Test-Path "$dir\bin\agent.exe")) { throw "agent.exe was not installed" }
+          $env:PATH = "$dir\bin;$env:PATH"
+          & "$dir\bin\agent-cli.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "installed program did not start" }
+          Start-Process -Wait "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES"
+          if (Test-Path "$dir\bin\agent.exe") { throw "uninstall left the program behind" }
+      - name: Publish the installer
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: windows-latest-build
+          name: Agent for Windows (latest build)
+          prerelease: true
+          files: out/Agent-Setup.exe

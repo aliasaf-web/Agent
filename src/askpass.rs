@@ -9,7 +9,7 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-const SYSTEM_HELPER: &str = "/usr/lib/meridian/askpass";
+const SYSTEM_HELPER: &str = "/usr/lib/agent/askpass";
 const WAIT: Duration = Duration::from_secs(120);
 
 struct Info {
@@ -30,9 +30,9 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 fn runtime_dir() -> PathBuf {
     let base = match std::env::var_os("XDG_RUNTIME_DIR") {
         Some(p) if !p.is_empty() => PathBuf::from(p),
-        _ => PathBuf::from(format!("/tmp/meridian-{}", unsafe { libc::geteuid() })),
+        _ => PathBuf::from(format!("/tmp/agent-{}", unsafe { libc::geteuid() })),
     };
-    base.join("meridian")
+    base.join("agent")
 }
 
 pub fn wanted() -> bool {
@@ -139,15 +139,15 @@ pub fn env() -> Vec<(&'static str, String)> {
     match INFO.get() {
         Some(i) => vec![
             ("SUDO_ASKPASS", i.helper.to_string_lossy().to_string()),
-            ("MERIDIAN_ASKPASS_SOCK", i.sock.to_string_lossy().to_string()),
-            ("MERIDIAN_ASKPASS_TOKEN", i.token.clone()),
+            ("AGENT_ASKPASS_SOCK", i.sock.to_string_lossy().to_string()),
+            ("AGENT_ASKPASS_TOKEN", i.token.clone()),
         ],
         None => vec![],
     }
 }
 
 pub fn helper(args: &[String]) -> i32 {
-    let (Ok(sock), Ok(token)) = (std::env::var("MERIDIAN_ASKPASS_SOCK"), std::env::var("MERIDIAN_ASKPASS_TOKEN")) else {
+    let (Ok(sock), Ok(token)) = (std::env::var("AGENT_ASKPASS_SOCK"), std::env::var("AGENT_ASKPASS_TOKEN")) else {
         return 1;
     };
     let Ok(mut stream) = UnixStream::connect(sock) else { return 1 };
