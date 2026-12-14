@@ -1,6 +1,8 @@
 """Windows end-to-end checks: run the real program against a stand-in AI service."""
 import glob, json, os, subprocess, sys, tempfile, time
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HERE = os.path.dirname(os.path.abspath(__file__))
 BIN = os.environ.get("AGENT_BIN", os.path.join(ROOT, "dist", "bin", "agent-cli.exe"))
