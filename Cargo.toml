@@ -12,6 +12,9 @@ ureq = { version = "2", features = ["json", "tls"] }
 ctrlc = "3"
 gtk4 = { version = "0.9", features = ["v4_10"] }
 
+[build-dependencies]
+winresource = "0.1"
+
 [features]
 # Windows: build without a console window; the program always opens the window.
 window-only = []
