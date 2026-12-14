@@ -1,3 +1,9 @@
+agent (0.13.0) unstable; urgency=low
+
+  * The app is now called Agent. On Linux, settings and sessions saved under the old name Meridian are still found.
+  * Windows version with an installer, a window, a terminal program and its own safety checks for PowerShell commands. See README.md.
+  * Not on Windows: plan mode, confined mode and the administrator password window.
+
 meridian (0.12.1) unstable; urgency=low
 
   * A troubleshooting guide (TROUBLESHOOTING.md) explains each message the app can show and what to do about it, with the steps in plain words. It is installed in /usr/share/doc/meridian.

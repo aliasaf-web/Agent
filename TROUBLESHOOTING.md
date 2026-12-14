@@ -76,3 +76,9 @@ Export your settings first (Settings, Export) before deleting anything. To start
 ## Still stuck
 
 Run `agent --check`, copy the troubleshooting details, and ask for help with both pasted in.
+
+## Windows
+
+- If Windows says the installer is from an unknown publisher, choose "More info" and then "Run anyway". The installer is not signed.
+- If the window does not open, run `"%LOCALAPPDATA%\Programs\Agent\bin\agent-cli.exe" --check` in a Terminal and read what it says.
+- Commands are run with PowerShell. If a command fails with "not recognized", the program is not installed or not on your PATH.

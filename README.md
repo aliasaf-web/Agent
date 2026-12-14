@@ -85,3 +85,14 @@ For a side job the agent can start a helper. The helper has its own short conver
 ## When something goes wrong
 
 Run `agent --check` first. TROUBLESHOOTING.md (installed with the app in /usr/share/doc/agent) explains each message in plain steps.
+
+## Windows
+
+Download Agent-Setup.exe from the Releases page of https://github.com/aliasaf-web/Agent, run it, and follow the steps. It installs for your account only and needs no administrator rights. Open Agent from the Start menu, then connect an AI service in Settings (service, API key, model).
+
+What differs from the Linux version:
+- Commands run through Windows PowerShell. The app never deletes or overwrites the Windows folder, Program Files, other users' folders, a drive root or your whole home folder, and asks before other risky actions.
+- Plan mode and confined mode need a Linux feature and are not available. Turning them on stops commands from running.
+- There is no administrator password window. If a task needs administrator rights, the agent tells you what to run yourself.
+- Settings are in %APPDATA%\agent and sessions in %LOCALAPPDATA%\agent.
+- For the terminal version, open a Terminal and run: "%LOCALAPPDATA%\Programs\Agent\bin\agent-cli.exe"
