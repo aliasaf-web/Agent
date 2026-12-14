@@ -32,6 +32,25 @@ jobs:
         run: |
           $env:PATH = "$PWD\dist\bin;$env:PATH"
           python tests/win_e2e.py
+      - name: Screenshot the window
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $env:PATH = "$PWD\dist\bin;$env:PATH"
+          $p = Start-Process -PassThru dist\bin\agent.exe
+          Start-Sleep 10
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $bmp.Save("shots\window.png")
+          Stop-Process -Id $p.Id -Force
+          git config user.name "ci"; git config user.email "ci@example.com"
+          git checkout --orphan ci-shots
+          git rm -rf --cached . | Out-Null
+          git add -f shots/window.png
+          git commit -m "Windows screenshot" | Out-Null
+          git push -f origin ci-shots
       - name: Build installer
         shell: pwsh
         run: |
