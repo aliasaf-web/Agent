@@ -18,33 +18,48 @@ jobs:
             mingw-w64-ucrt-x86_64-gtk4
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-adwaita-icon-theme
       - name: Unit tests
         shell: msys2 {0}
         run: cargo test --release 2>&1
-      - name: Build and collect files
+      - name: Build the engine
         shell: msys2 {0}
         run: ./windows/stage.sh 2>&1
-      - name: Windows end-to-end tests
+      - name: Engine end-to-end tests
         shell: pwsh
-        env:
-          PATH_EXTRA: dist\bin
         run: |
-          $env:PATH = "$PWD\dist\bin;$env:PATH"
+          $env:PATH = "$PWD\engine-out;$env:PATH"
           python tests/win_e2e.py
+          if ($LASTEXITCODE -ne 0) { throw "win_e2e failed" }
+          $env:AGENT_BIN = "$PWD\engine-out\agent-cli.exe"
+          python tests/engine_e2e.py
+          if ($LASTEXITCODE -ne 0) { throw "engine_e2e failed" }
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build the Windows app
+        shell: pwsh
+        run: |
+          dotnet publish windows-app/AgentApp/AgentApp.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -o dist
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
+          New-Item -ItemType Directory -Force dist\engine | Out-Null
+          Copy-Item engine-out\* dist\engine\ -Recurse
+          Copy-Item README.md, TROUBLESHOOTING.md dist\
+          (Get-ChildItem dist -Recurse | Measure-Object Length -Sum).Sum / 1MB
       - name: Screenshot the window
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $env:PATH = "$PWD\dist\bin;$env:PATH"
-          $p = Start-Process -PassThru dist\bin\agent.exe
-          Start-Sleep 10
+          $p = Start-Process -PassThru dist\Agent.exe
+          Start-Sleep 12
+          "running: " + (-not $p.HasExited)
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
           [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           New-Item -ItemType Directory -Force shots | Out-Null
           $bmp.Save("shots\window.png")
-          Stop-Process -Id $p.Id -Force
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          $log = "$env:LOCALAPPDATA\agent\window.log"
+          if (Test-Path $log) { "--- window.log"; Get-Content $log }
           git config user.name "ci"; git config user.email "ci@example.com"
           git checkout --orphan ci-shots
           git rm -rf --cached . | Out-Null
@@ -64,12 +79,11 @@ jobs:
         run: |
           $dir = "$env:RUNNER_TEMP\agent-installed"
           Start-Process -Wait out\Agent-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$dir"
-          if (-not (Test-Path "$dir\bin\agent.exe")) { throw "agent.exe was not installed" }
-          $env:PATH = "$dir\bin;$env:PATH"
-          & "$dir\bin\agent-cli.exe" --version
-          if ($LASTEXITCODE -ne 0) { throw "installed program did not start" }
+          if (-not (Test-Path "$dir\Agent.exe")) { throw "Agent.exe was not installed" }
+          & "$dir\engine\agent-cli.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "installed engine did not start" }
           Start-Process -Wait "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES"
-          if (Test-Path "$dir\bin\agent.exe") { throw "uninstall left the program behind" }
+          if (Test-Path "$dir\Agent.exe") { throw "uninstall left the program behind" }
       - name: Publish the installer
         uses: softprops/action-gh-release@v2
         with:

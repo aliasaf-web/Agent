@@ -28,8 +28,8 @@ Name: "desktopicon"; Description: "Add a shortcut to the desktop"; GroupDescript
 Source: "..\dist\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Agent"; Filename: "{app}\bin\agent.exe"; WorkingDir: "{userdocs}"
-Name: "{autodesktop}\Agent"; Filename: "{app}\bin\agent.exe"; WorkingDir: "{userdocs}"; Tasks: desktopicon
+Name: "{autoprograms}\Agent"; Filename: "{app}\Agent.exe"; WorkingDir: "{userdocs}"
+Name: "{autodesktop}\Agent"; Filename: "{app}\Agent.exe"; WorkingDir: "{userdocs}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\bin\agent.exe"; Description: "Open Agent now"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Agent.exe"; Description: "Open Agent now"; Flags: nowait postinstall skipifsilent

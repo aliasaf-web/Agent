@@ -5,8 +5,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HERE = os.path.dirname(os.path.abspath(__file__))
-BIN = os.environ.get("AGENT_BIN", os.path.join(ROOT, "dist", "bin", "agent-cli.exe"))
-GUI = os.environ.get("AGENT_GUI_BIN", os.path.join(ROOT, "dist", "bin", "agent.exe"))
+BIN = os.environ.get("AGENT_BIN", os.path.join(ROOT, "engine-out", "agent-cli.exe"))
 PORT = 18990
 failures = []
 
@@ -108,15 +107,6 @@ write_cfg(mcp_servers=[{"name": "demo", "command": "mcpwrap", "args": []}])
 out = app(["use tools"], [["mcp__demo__echo", {"text": "hi"}]])
 check("an MCP program behind a .cmd launcher starts and its tool works", results() and results()[0].startswith("echo: hi"), (results(), out))
 write_cfg()
-
-# the window opens and stays open
-p = subprocess.Popen([GUI], env=env, cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-time.sleep(8)
-alive = p.poll() is None
-code = p.poll()
-if alive:
-    p.kill()
-check("the window program starts and keeps running", alive, "exit code %s" % code)
 
 print("\n%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

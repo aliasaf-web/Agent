@@ -21,6 +21,7 @@ mod secrets;
 mod session;
 mod tools;
 mod util;
+#[cfg(feature = "gtk-ui")]
 mod gui;
 
 use config::{Config, Provider};
@@ -148,7 +149,13 @@ fn main() {
                 std::process::exit(130);
             }
         });
+        #[cfg(feature = "gtk-ui")]
         std::process::exit(gui::run(cfg));
+        #[cfg(not(feature = "gtk-ui"))]
+        {
+            eprintln!("{}", util::error("this build has no built-in window. Use the Agent app, or the terminal version."));
+            std::process::exit(1);
+        }
     }
     let (tx, rx) = channel::<String>();
     std::thread::spawn(move || {

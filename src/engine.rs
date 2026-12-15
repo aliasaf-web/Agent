@@ -167,6 +167,10 @@ fn handle(sh: &Arc<Shared>, v: &Value) -> Result<Value, String> {
             *cfg = next;
             Ok(json!({"message": msg, "config": config_value(&cfg)}))
         }
+        "plan" => {
+            lock(&sh.cfg).plan = v["on"].as_bool().unwrap_or(false);
+            Ok(json!({}))
+        }
         "ping" => Ok(json!({})),
         other => Err(format!("Unknown command \"{}\".", other)),
     }
