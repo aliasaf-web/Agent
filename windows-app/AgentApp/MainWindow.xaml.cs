@@ -29,7 +29,10 @@ public sealed partial class MainWindow : Window
         try
         {
             AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "agent.ico"));
-            AppWindow.Resize(new Windows.Graphics.SizeInt32(1320, 860));
+            var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+            var w = Math.Min(1320, (int)(work.Width * 0.94));
+            var h = Math.Min(860, (int)(work.Height * 0.94));
+            AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(work.X + (work.Width - w) / 2, work.Y + (work.Height - h) / 2, w, h));
         }
         catch (Exception e) { Log.Write("window setup: " + e.Message); }
 
@@ -40,7 +43,11 @@ public sealed partial class MainWindow : Window
         _folder = LoadFolder();
         ShowFolder();
         Closed += (_, _) => _engine.Dispose();
-        Root.Loaded += async (_, _) => await StartEngine();
+        Root.Loaded += async (_, _) =>
+        {
+            if (Environment.GetCommandLineArgs().Contains("--demo")) { ShowDemo(); return; }
+            await StartEngine();
+        };
     }
 
     private async Task StartEngine()
