@@ -87,7 +87,7 @@ jobs:
       - name: Publish the installer
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: windows-latest-build
-          name: Agent for Windows (latest build)
+          tag_name: windows-preview-build
+          name: Agent for Windows (preview of the new interface)
           prerelease: true
           files: out/Agent-Setup.exe
