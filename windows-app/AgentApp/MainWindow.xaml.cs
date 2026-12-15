@@ -43,6 +43,7 @@ public sealed partial class MainWindow : Window
         _folder = LoadFolder();
         ShowFolder();
         Closed += (_, _) => _engine.Dispose();
+        Root.SizeChanged += Root_SizeChanged;
         Root.Loaded += async (_, _) =>
         {
             if (Environment.GetCommandLineArgs().Contains("--demo")) { ShowDemo(); return; }
@@ -272,11 +273,17 @@ public sealed partial class MainWindow : Window
         BuildSafety();
     }
 
-    private void Pane_Click(object sender, RoutedEventArgs e)
+    private void Pane_Click(object sender, RoutedEventArgs e) => SetPane(RightColumn.Width.Value == 0);
+
+    private void SetPane(bool show)
     {
-        var open = RightColumn.Width.Value > 0;
-        RightColumn.Width = new GridLength(open ? 0 : 300);
-        RightPane.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
+        RightColumn.Width = new GridLength(show ? 300 : 0);
+        RightPane.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void Root_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Width < 1100 && RightColumn.Width.Value > 0) SetPane(false);
     }
 
     private async void Folder_Click(object sender, RoutedEventArgs e)

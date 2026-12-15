@@ -122,7 +122,7 @@
                 </Grid>
 
                 <ScrollViewer x:Name="ChatScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
-                    <Grid HorizontalAlignment="Center" MaxWidth="820" Margin="20,0,20,16" Width="820">
+                    <Grid HorizontalAlignment="Stretch" MaxWidth="820" Margin="20,0,20,16">
                         <StackPanel x:Name="Messages" Spacing="14" />
                         <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" Margin="0,80,0,0" MaxWidth="520">
                             <TextBlock Text="What should we get done?" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center" />
@@ -132,9 +132,9 @@
                     </Grid>
                 </ScrollViewer>
 
-                <StackPanel x:Name="ApprovalHost" Grid.Row="2" HorizontalAlignment="Center" MaxWidth="820" Width="820" Margin="20,0,20,8" Spacing="8" />
+                <StackPanel x:Name="ApprovalHost" Grid.Row="2" HorizontalAlignment="Stretch" MaxWidth="820" Margin="20,0,20,8" Spacing="8" />
 
-                <Border Grid.Row="3" Style="{StaticResource CardBorder}" HorizontalAlignment="Center" MaxWidth="820" Width="820" Margin="20,0,20,18" Padding="12,8">
+                <Border Grid.Row="3" Style="{StaticResource CardBorder}" HorizontalAlignment="Stretch" MaxWidth="820" Margin="20,0,20,18" Padding="12,8">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
