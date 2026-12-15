@@ -9,6 +9,8 @@ mod askpass;
 mod attach;
 mod check;
 mod config;
+mod core;
+mod engine;
 mod detect;
 mod guard;
 mod guard_win;
@@ -106,7 +108,7 @@ fn main() {
         std::process::exit(1);
     }
     util::init_color();
-    let gui_mode = cfg!(feature = "window-only") || args.iter().any(|a| a == "--gui");
+    let gui_mode = (cfg!(feature = "window-only") && !args.iter().any(|a| a == "--engine")) || args.iter().any(|a| a == "--gui");
     let mut cfg = match Config::load() {
         Ok(c) => c,
         Err(e) => {
@@ -134,6 +136,9 @@ fn main() {
             }
         }
         return;
+    }
+    if args.iter().any(|a| a == "--engine") {
+        std::process::exit(engine::run(cfg));
     }
     if gui_mode {
         let _ = ctrlc::set_handler(|| {
