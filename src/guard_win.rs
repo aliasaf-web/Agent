@@ -67,7 +67,7 @@ pub fn key(p: &str) -> String {
         if i > 0 {
             out.push('\\');
         }
-        out.push_str(seg);
+        out.push_str(if seg == "." || seg == ".." { seg } else { seg.trim_end_matches(|c| c == '.' || c == ' ') });
     }
     while out.len() > 3 && out.ends_with('\\') {
         out.pop();
@@ -145,6 +145,13 @@ fn expand(env: &Env, dir: &str, arg: &str) -> Option<String> {
     }
     if a.contains('$') || a.contains('%') {
         return None;
+    }
+    let absolute = {
+        let k = key(&a);
+        drive_len(&k) > 0 || k.starts_with('\\')
+    };
+    if absolute && segments(&key(&a)).first().map_or(false, |s| s.contains('*') || s.contains('?')) {
+        return Some(format!("{}\\", &key(&a)[..drive_len(&key(&a))]));
     }
     let a = a.trim_end_matches('*');
     if a.is_empty() {
@@ -407,6 +414,7 @@ pub fn refused_with(cmd: &str, cwd: &str, env: &Env, depth: u32) -> Option<Strin
             }
         }
         for t in targets {
+            let t = if cfg!(windows) { key(&crate::tools::normalize(Path::new(&t)).to_string_lossy()) } else { t };
             let why = if is_delete { protected_for_delete(&t, env) } else { protected(&t, env) };
             if let Some(w) = why {
                 return Some(format!("a command that changes {}", w));
@@ -599,6 +607,31 @@ mod tests {
         ] {
             assert_eq!(risky_reason(c).is_some(), r, "{}", c);
         }
+    }
+
+    #[test]
+    fn refuses_sneaky_forms() {
+        for c in [
+            "Remove-Item -Recurse C:\\Win*",
+            "Remove-Item -Recurse C:\\*",
+            "rd /s /q C:\\W*",
+            "Remove-Item -Recurse \"C:\\Windows.\\System32\"",
+            "Remove-Item -Recurse 'C:\\Windows '",
+            "Remove-Item -LiteralPath:C:\\Windows -Recurse",
+            "Remove-Item -Path C:\\Windows -Recurse",
+            "rm -r -fo C:/Windows/System32",
+            "Remove-Item C:\\Users\\*",
+            "cmd.exe /c \"del /f /q C:\\Windows\\*.*\"",
+            "pwsh -NoProfile -Command \"Remove-Item -Recurse 'C:\\Program Files'\"",
+            "Move-Item C:\\Windows\\x C:\\y",
+            "Remove-Item -Recurse %SystemRoot%\\System32",
+            "Remove-Item -Recurse $env:windir",
+            "Remove-Item -Recurse $env:SystemDrive\\",
+        ] {
+            assert!(refused(c), "should refuse: {}", c);
+        }
+        assert!(!refused("Remove-Item *.tmp"));
+        assert!(!refused("Remove-Item -Recurse .\\build\\*"));
     }
 
     #[test]

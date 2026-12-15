@@ -22,8 +22,9 @@ fn found(list: &[&str]) -> Vec<String> {
 
 #[cfg(windows)]
 fn os_name() -> String {
-    Command::new("cmd")
-        .args(["/C", "ver"])
+    let mut c = Command::new("cmd");
+    util::hide_window(&mut c);
+    c.args(["/C", "ver"])
         .output()
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -126,8 +127,19 @@ pub fn facts(cwd: &Path) -> String {
     };
     #[cfg(unix)]
     let shell = format!("{}; commands run through /bin/sh -c", std::env::var("SHELL").unwrap_or_else(|_| "unknown".into()));
+    #[cfg(windows)]
+    let install_note = {
+        let _ = (&installers, &system);
+        "Installing software: first check whether it is already installed (Get-Command NAME, or the package manager's own query). Prefer installs that need no administrator rights (winget with --scope user, pip install --user, npm in the project folder, or a portable download into the user's folders). Do not run commands that need administrator rights; tell the user what to run instead.".to_string()
+    };
+    #[cfg(unix)]
+    let install_note = format!(
+        "Installing software: first check whether it is already installed (command -v NAME, or the package manager's own query). Prefer installs that need no administrator rights: {}. Use the system package manager ({}) with sudo only when a system-wide install is really needed.",
+        user_level_hints(&installers),
+        list_or_none(system)
+    );
     format!(
-        "- Operating system: {} ({}), kernel {}\n- Architecture: {}\n- User shell: {}\n- Privilege: {}\n- Package managers found: {}\n- Language installers found: {}\n- Working directory: {}\n- Installing software: first check whether it is already installed (command -v NAME, or the package manager's own query). Prefer installs that need no administrator rights: {}. Use the system package manager ({}) with sudo only when a system-wide install is really needed.",
+        "- Operating system: {} ({}), kernel {}\n- Architecture: {}\n- User shell: {}\n- Privilege: {}\n- Package managers found: {}\n- Language installers found: {}\n- Working directory: {}\n- {}",
         os_name(),
         std::env::consts::OS,
         kernel(),
@@ -137,7 +149,6 @@ pub fn facts(cwd: &Path) -> String {
         list_or_none(found(PACKAGE_MANAGERS)),
         list_or_none(found(INSTALLERS)),
         cwd.display(),
-        user_level_hints(&installers),
-        list_or_none(system)
+        install_note
     )
 }

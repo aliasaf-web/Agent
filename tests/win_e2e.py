@@ -94,6 +94,21 @@ check("the check command runs and names Windows", "Windows" in out, out)
 out = app(["--version"], [])
 check("version is shown", "agent" in out.lower(), out)
 
+out = app([], [], stdin="/system\n/quit\n")
+check("the date and time given to the AI is the local time with its offset", "(UTC+" in out or "(UTC-" in out, out[-600:])
+
+# MCP program started through a .cmd launcher, found without its extension
+launcher = os.path.join(home, "bin")
+os.makedirs(launcher)
+with open(os.path.join(launcher, "mcpwrap.cmd"), "w") as f:
+    f.write('@"%s" "%s" %%*\r\n' % (sys.executable, os.path.join(HERE, "mock_mcp.py")))
+env["PATH"] = launcher + os.pathsep + env["PATH"]
+env["MCP_MARK"] = os.path.join(home, "mark.txt")
+write_cfg(mcp_servers=[{"name": "demo", "command": "mcpwrap", "args": []}])
+out = app(["use tools"], [["mcp__demo__echo", {"text": "hi"}]])
+check("an MCP program behind a .cmd launcher starts and its tool works", results() and results()[0].startswith("echo: hi"), (results(), out))
+write_cfg()
+
 # the window opens and stays open
 p = subprocess.Popen([GUI], env=env, cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(8)

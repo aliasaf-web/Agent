@@ -1467,7 +1467,7 @@ fn open_settings(ui: &Rc<Ui>, first: bool) {
     let confine = gtk::Entry::new();
     confine.set_text(&cfg.confine);
     confine.set_placeholder_text(Some("Off. Type a folder to limit the agent to it"));
-    field(&page, "Confine the agent to one folder", &confine, Some(if sandbox::supported() { "The agent can change files only inside this folder (and /tmp). The kernel enforces it for commands too. Administrator commands are unavailable while it is on." } else { "This computer's kernel cannot enforce this, so it cannot be turned on here." }));
+    field(&page, "Confine the agent to one folder", &confine, Some(if sandbox::supported() { "The agent can change files only inside this folder (and /tmp). The kernel enforces it for commands too. Administrator commands are unavailable while it is on." } else { "This computer's system cannot enforce this, so it cannot be turned on here." }));
 
     let mut fb_names: Vec<String> = vec!["None".to_string()];
     fb_names.extend(cfg.providers.iter().filter(|p| p.name != cfg.active).map(|p| p.name.clone()));

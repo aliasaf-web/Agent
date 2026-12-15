@@ -211,6 +211,76 @@ pub fn fmt_time(secs: u64) -> String {
     format!("{:04}-{:02}-{:02} {:02}:{:02}", y, m, d, rem / 3600, (rem % 3600) / 60)
 }
 
+#[cfg(windows)]
+pub fn local_datetime() -> String {
+    use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+    unsafe {
+        let mut t = std::mem::zeroed();
+        GetLocalTime(&mut t);
+        let mut z: TIME_ZONE_INFORMATION = std::mem::zeroed();
+        let id = GetTimeZoneInformation(&mut z);
+        let bias = z.Bias + match id {
+            1 => z.StandardBias,
+            2 => z.DaylightBias,
+            _ => 0,
+        };
+        let offset = -bias;
+        let days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+        format!(
+            "{} {:04}-{:02}-{:02} {:02}:{:02}:{:02} (UTC{}{:02}{:02})",
+            days[(t.wDayOfWeek as usize).min(6)],
+            t.wYear,
+            t.wMonth,
+            t.wDay,
+            t.wHour,
+            t.wMinute,
+            t.wSecond,
+            if offset < 0 { '-' } else { '+' },
+            offset.abs() / 60,
+            offset.abs() % 60
+        )
+    }
+}
+
+/// Keeps a helper program from opening its own console window when the app has none.
+#[cfg(windows)]
+pub fn hide_window(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(0x0800_0000)
+}
+
+#[cfg(not(windows))]
+pub fn hide_window(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    cmd
+}
+
+/// Finds a program on PATH the way a command prompt would, including .cmd and .bat files such as npx.
+#[cfg(windows)]
+pub fn program_path(name: &str) -> String {
+    let p = Path::new(name);
+    if p.components().count() > 1 || p.extension().is_some() {
+        return name.to_string();
+    }
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            for ext in [".exe", ".cmd", ".bat", ".com"] {
+                let f = dir.join(format!("{}{}", name, ext));
+                if f.is_file() {
+                    return f.to_string_lossy().to_string();
+                }
+            }
+        }
+    }
+    name.to_string()
+}
+
+#[cfg(not(windows))]
+pub fn program_path(name: &str) -> String {
+    name.to_string()
+}
+
+#[cfg(not(windows))]
 pub fn local_datetime() -> String {
     std::process::Command::new("date")
         .arg("+%A %Y-%m-%d %H:%M:%S %Z (UTC%z)")

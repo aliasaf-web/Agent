@@ -69,16 +69,21 @@ pub fn run(cfg: &Config) -> i32 {
     if sandbox::supported() {
         line(Some(true), "Plan mode and folder confinement are available (kernel support found).");
     } else {
-        line(None, "This kernel cannot enforce folder confinement, so plan mode and confined mode will refuse to run commands. Everything else works.");
+        line(None, if cfg!(windows) { "Plan mode and confined mode are not available on Windows, and turning them on stops commands from running. Everything else works." } else { "This kernel cannot enforce folder confinement, so plan mode and confined mode will refuse to run commands. Everything else works." });
     }
-    let sudo = Path::new("/usr/bin/sudo").exists();
-    let helper = Path::new("/usr/lib/agent/askpass").exists();
-    if sudo && helper {
-        line(Some(true), "Administrator commands can ask for your password through the app.");
-    } else if !sudo {
-        line(None, "sudo is not installed, so the agent cannot run administrator commands. That is fine unless a task needs them.");
-    } else {
-        line(None, "The password helper is not installed (normal if you did not install the .deb). Administrator commands will not work.");
+    #[cfg(windows)]
+    line(None, "Windows has no administrator password window in this app. If a task needs administrator rights, the agent tells you what to run yourself.");
+    #[cfg(unix)]
+    {
+        let sudo = Path::new("/usr/bin/sudo").exists();
+        let helper = Path::new("/usr/lib/agent/askpass").exists();
+        if sudo && helper {
+            line(Some(true), "Administrator commands can ask for your password through the app.");
+        } else if !sudo {
+            line(None, "sudo is not installed, so the agent cannot run administrator commands. That is fine unless a task needs them.");
+        } else {
+            line(None, "The password helper is not installed (normal if you did not install the .deb). Administrator commands will not work.");
+        }
     }
 
     if cfg.providers.is_empty() {

@@ -50,7 +50,8 @@ fn fingerprint(s: &McpServer) -> String {
 
 impl Client {
     fn start(s: &McpServer) -> Result<Client, String> {
-        let mut cmd = Command::new(&s.command);
+        let mut cmd = Command::new(util::program_path(&s.command));
+        util::hide_window(&mut cmd);
         cmd.args(&s.args).envs(&s.env).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         let mut child = cmd.spawn().map_err(|e| format!("could not start \"{}\": {}", s.command, e))?;
         let stdin = child.stdin.take().ok_or("no input channel")?;
