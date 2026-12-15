@@ -65,6 +65,7 @@ public static class Ui
         "read_output" => "Read earlier output",
         "stop_process" => "Stopped a process",
         _ when tool.StartsWith("mcp__") => "Used " + tool.Split("__").Last().Replace('_', ' '),
+        "" => "Did something",
         _ => char.ToUpper(tool[0]) + tool[1..].Replace('_', ' '),
     };
 

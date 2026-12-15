@@ -43,10 +43,17 @@ public sealed partial class MainWindow : Window
         _folder = LoadFolder();
         ShowFolder();
         Closed += (_, _) => _engine.Dispose();
+        Title = "Agent";
         Root.SizeChanged += Root_SizeChanged;
         Root.Loaded += async (_, _) =>
         {
             if (Environment.GetCommandLineArgs().Contains("--demo")) { ShowDemo(); return; }
+            if (Environment.GetCommandLineArgs().Contains("--dialog-test"))
+            {
+                try { Log.Write("dialog-test: opened"); var r = FileDialogs.PickFiles(Hwnd, "Attach pictures or text files"); Log.Write("dialog-test: returned " + r.Count); }
+                catch (Exception ex) { Log.Write("dialog-test: failed " + ex); }
+                return;
+            }
             await StartEngine();
         };
     }
@@ -203,7 +210,22 @@ public sealed partial class MainWindow : Window
 
     private async void Send_Click(object sender, RoutedEventArgs e) => await Send();
 
+    private bool _sending;
+
     private async Task Send()
+    {
+        if (_sending) return;
+        _sending = true;
+        try { await SendCore(); }
+        catch (Exception e)
+        {
+            Log.Write("send: " + e);
+            AddNote("error", "Could not send: " + e.Message);
+        }
+        finally { _sending = false; InputBox.Focus(FocusState.Programmatic); }
+    }
+
+    private async Task SendCore()
     {
         var text = InputBox.Text.Trim();
         if (text.Length == 0 && _attachments.Count == 0) return;
@@ -229,7 +251,7 @@ public sealed partial class MainWindow : Window
         }
         InputBox.Text = "";
         _attachments.Clear();
-        AttachList.Visibility = Visibility.Collapsed;
+        ShowAttachments();
         EmptyState.Visibility = Visibility.Collapsed;
         _paused = false;
         _stickToEnd = true;
@@ -240,11 +262,11 @@ public sealed partial class MainWindow : Window
 
     private async void Input_KeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == VirtualKey.Enter && Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
-        {
-            e.Handled = true;
-            await Send();
-        }
+        if (e.Key != VirtualKey.Enter) return;
+        var shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (shift) return;
+        e.Handled = true;
+        await Send();
     }
 
     private async void Stop_Click(object sender, RoutedEventArgs e)
@@ -286,33 +308,71 @@ public sealed partial class MainWindow : Window
         if (e.NewSize.Width < 1100 && RightColumn.Width.Value > 0) SetPane(false);
     }
 
-    private async void Folder_Click(object sender, RoutedEventArgs e)
+    private IntPtr Hwnd => WinRT.Interop.WindowNative.GetWindowHandle(this);
+
+    private void Folder_Click(object sender, RoutedEventArgs e)
     {
-        var picker = new Windows.Storage.Pickers.FolderPicker();
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
-        picker.FileTypeFilter.Add("*");
-        var f = await picker.PickSingleFolderAsync();
-        if (f == null) return;
-        _folder = f.Path;
-        SaveFolder();
-        ShowFolder();
-        BuildSafety();
+        try
+        {
+            var f = FileDialogs.PickFolder(Hwnd, "Choose the folder Agent works in", _folder);
+            if (f == null) return;
+            _folder = f;
+            SaveFolder();
+            ShowFolder();
+            BuildSafety();
+        }
+        catch (Exception ex)
+        {
+            Log.Write("folder dialog: " + ex);
+            AddNote("error", "The folder window could not open: " + ex.Message);
+        }
     }
 
-    private async void Attach_Click(object sender, RoutedEventArgs e)
+    private void Attach_Click(object sender, RoutedEventArgs e)
     {
-        var picker = new Windows.Storage.Pickers.FileOpenPicker();
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
-        picker.FileTypeFilter.Add("*");
-        var files = await picker.PickMultipleFilesAsync();
-        if (files == null) return;
-        foreach (var f in files) if (!_attachments.Contains(f.Path)) _attachments.Add(f.Path);
+        try { AddAttachments(FileDialogs.PickFiles(Hwnd, "Attach pictures or text files")); }
+        catch (Exception ex)
+        {
+            Log.Write("file dialog: " + ex);
+            AddNote("error", "The file window could not open: " + ex.Message);
+        }
+    }
+
+    private void AddAttachments(IEnumerable<string> paths)
+    {
+        foreach (var p in paths) if (File.Exists(p) && !_attachments.Contains(p)) _attachments.Add(p);
         ShowAttachments();
+    }
+
+    private void ClearAttachments_Click(object sender, RoutedEventArgs e)
+    {
+        _attachments.Clear();
+        ShowAttachments();
+    }
+
+    private void Root_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems))
+        {
+            e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+            e.DragUIOverride.Caption = "Attach to your message";
+        }
+    }
+
+    private async void Root_Drop(object sender, DragEventArgs e)
+    {
+        try
+        {
+            if (!e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) return;
+            var items = await e.DataView.GetStorageItemsAsync();
+            AddAttachments(items.OfType<Windows.Storage.StorageFile>().Select(f => f.Path));
+        }
+        catch (Exception ex) { Log.Write("drop: " + ex.Message); }
     }
 
     private void ShowAttachments()
     {
-        AttachList.Visibility = _attachments.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        AttachBar.Visibility = _attachments.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         AttachList.Text = "Attached: " + string.Join(", ", _attachments.Select(System.IO.Path.GetFileName));
     }
 

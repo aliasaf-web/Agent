@@ -230,7 +230,11 @@ public sealed partial class MainWindow
             return;
         }
         var undo = new Button { Content = "Undo the latest change", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = !_running };
-        undo.Click += async (_, _) => await Report(await _engine.Call("undo"));
+        undo.Click += async (_, _) =>
+        {
+            await Report(await _engine.Call("undo"));
+            await ReloadAll();
+        };
         ChangesPanel.Children.Add(undo);
         for (var i = snapshots.Count - 1; i >= 0; i--)
         {

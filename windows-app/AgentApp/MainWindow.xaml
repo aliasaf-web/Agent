@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Agent">
 
-    <Grid x:Name="Root">
+    <Grid x:Name="Root" AllowDrop="True" DragOver="Root_DragOver" Drop="Root_Drop" Background="Transparent">
         <Grid.Resources>
             <Style x:Key="SecondaryText" TargetType="TextBlock">
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -141,9 +141,16 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <TextBlock x:Name="AttachList" Grid.Row="0" Style="{StaticResource SecondaryText}" FontSize="12" Visibility="Collapsed" Margin="4,0,0,4" />
+                        <Grid x:Name="AttachBar" Grid.Row="0" Visibility="Collapsed" Margin="4,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="AttachList" Style="{StaticResource SecondaryText}" FontSize="12" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Content="Remove" Click="ClearAttachments_Click" Background="Transparent" BorderThickness="0" Padding="8,2" FontSize="12" />
+                        </Grid>
                         <TextBox x:Name="InputBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="220"
-                                 PlaceholderText="Ask Agent to do something   (Ctrl+Enter to send)"
+                                 PlaceholderText="Ask Agent to do something   (Enter to send, Shift+Enter for a new line)"
                                  BorderThickness="0" Background="Transparent" KeyDown="Input_KeyDown" />
                         <Grid Grid.Row="2" Margin="0,6,0,0">
                             <Grid.ColumnDefinitions>
