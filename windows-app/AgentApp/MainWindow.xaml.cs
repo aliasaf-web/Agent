@@ -72,6 +72,7 @@ public sealed partial class MainWindow : Window
             await LoadSessions();
             await LoadHistory();
             SetState("Ready", false);
+            if (Environment.GetCommandLineArgs().Contains("--selftest-open")) { await SelfTestOpen(); return; }
             if (!_configured) await ShowSettings(true);
         }
         catch (Exception e)
@@ -400,4 +401,19 @@ public sealed partial class MainWindow : Window
     }
 
     private void ShowFolder() => FolderText.Text = string.IsNullOrEmpty(_folder) ? "Choose folder" : System.IO.Path.GetFileName(_folder.TrimEnd('\\')) is { Length: > 0 } n ? n : _folder;
+
+    private async Task SelfTestOpen()
+    {
+        try
+        {
+            Log.Write($"selftest: sessions={SessionList.Items.Count} messages={Messages.Children.Count}");
+            for (var i = 0; i < SessionList.Items.Count; i++)
+            {
+                SessionList.SelectedIndex = i;
+                await Task.Delay(2500);
+                Log.Write($"selftest: picked {i} current={_currentSession} messages={Messages.Children.Count}");
+            }
+        }
+        catch (Exception ex) { Log.Write("selftest failed: " + ex); }
+    }
 }

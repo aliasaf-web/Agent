@@ -74,7 +74,7 @@
                     </StackPanel>
                 </Button>
                 <TextBox x:Name="SearchBox" Grid.Row="1" PlaceholderText="Search past tasks" Margin="0,0,4,8" TextChanged="Search_Changed" />
-                <ListView x:Name="SessionList" Grid.Row="2" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="Session_Click" Margin="0,0,4,0" />
+                <ListView x:Name="SessionList" Grid.Row="2" SelectionMode="Single" SelectionChanged="Session_Changed" Margin="0,0,4,0" />
                 <Button x:Name="SettingsButton" Grid.Row="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="Settings_Click" Margin="0,8,4,0"
                         Background="Transparent" BorderThickness="0">
                     <StackPanel Orientation="Horizontal" Spacing="10">

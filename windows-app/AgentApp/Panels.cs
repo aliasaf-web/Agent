@@ -32,8 +32,9 @@ public sealed partial class MainWindow
         if (_query.Length > 0) args["query"] = _query;
         var r = await _engine.Call("sessions", args);
         _currentSession = Ui.Str(r["current"]);
+        _listLoading = true;
         SessionList.Items.Clear();
-        if (r["sessions"] is not JsonArray list) return;
+        if (r["sessions"] is not JsonArray list) { _listLoading = false; return; }
         foreach (var node in list)
         {
             if (node is not JsonObject s) continue;
@@ -66,6 +67,7 @@ public sealed partial class MainWindow
             item.ContextFlyout = menu;
             SessionList.Items.Add(item);
         }
+        _listLoading = false;
     }
 
     private async Task Report(JsonObject reply)
@@ -74,11 +76,22 @@ public sealed partial class MainWindow
         await Task.CompletedTask;
     }
 
-    private async void Session_Click(object sender, ItemClickEventArgs e)
+    private bool _listLoading;
+
+    private async void Session_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (e.ClickedItem is not ListViewItem item || item.Tag is not string id) return;
+        if (_listLoading || SessionList.SelectedItem is not ListViewItem item || item.Tag is not string id) return;
         if (id == _currentSession) return;
-        await Report(await _engine.Call("open", new JsonObject { ["session"] = id }));
+        try
+        {
+            Log.Write("opening session " + id);
+            await Report(await _engine.Call("open", new JsonObject { ["session"] = id }));
+        }
+        catch (Exception ex)
+        {
+            Log.Write("open session: " + ex);
+            AddNote("error", "That task could not be opened: " + ex.Message);
+        }
     }
 
     private async Task RenameSession(string id, string title)
