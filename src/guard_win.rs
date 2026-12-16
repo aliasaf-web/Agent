@@ -437,13 +437,41 @@ fn git_risky(args: &[String]) -> Option<&'static str> {
     }
 }
 
-fn reason(s: &Stmt, depth: u32) -> Option<&'static str> {
+/// Commands that change permissions or settings rather than ordinary file contents.
+const SETTINGS_CMDS: &[&str] = &["attrib", "icacls", "takeown", "set-itemproperty", "sp"];
+
+/// True when every file the statement touches lies strictly inside the working folder.
+fn stays_in_folder(s: &Stmt, args: &[String], env: &Env, dir: &str, include_args: bool) -> bool {
+    let root = key(dir);
+    if drive_len(&root) == 0 || root.trim_start_matches(|c| c != '\\').len() <= 1 || root == key(&env.home) {
+        return false;
+    }
+    let mut targets: Vec<String> = s.redirects.iter().filter(|r| !r.eq_ignore_ascii_case("$null")).filter_map(|r| expand(env, dir, r)).collect();
+    if s.redirects.iter().any(|r| !r.eq_ignore_ascii_case("$null") && expand(env, dir, r).is_none()) {
+        return false;
+    }
+    if include_args {
+        let paths = path_args(env, dir, args);
+        if paths.is_empty() {
+            return false;
+        }
+        targets.extend(paths);
+    }
+    let prefix = format!("{}\\", root);
+    targets.iter().all(|t| {
+        let t = if cfg!(windows) { key(&crate::tools::normalize(Path::new(t)).to_string_lossy()) } else { t.clone() };
+        t.starts_with(&prefix) && !t.contains('*') && !t.contains('?')
+    })
+}
+
+fn reason(s: &Stmt, depth: u32, env: &Env, dir: &str) -> Option<&'static str> {
     let mut words = s.words.clone();
     while words.first().map_or(false, |w| w == "." || w == "&") {
         words.remove(0);
     }
-    if !s.redirects.is_empty() && !s.redirects.iter().all(|r| r.eq_ignore_ascii_case("$null")) {
-        return Some("overwrites a file");
+    let redirects = !s.redirects.is_empty() && !s.redirects.iter().all(|r| r.eq_ignore_ascii_case("$null"));
+    if redirects && !stays_in_folder(s, &[], env, dir, false) {
+        return Some("overwrites a file outside your folder");
     }
     let first = words.first()?;
     let name = name_of(first);
@@ -453,17 +481,20 @@ fn reason(s: &Stmt, depth: u32) -> Option<&'static str> {
             return Some("runs hidden code");
         }
         if let Some(inner) = inner_text(&name, args) {
-            if let Some(r) = risky_with(&inner, depth + 1) {
+            if let Some(r) = risky_with(&inner, depth + 1, env, dir) {
                 return Some(r);
             }
         }
     }
     let n = name.as_str();
     if deletes(n) {
-        return Some("deletes files");
+        return if stays_in_folder(s, args, env, dir, true) { None } else { Some("deletes files outside your folder") };
     }
     if WRITE_CMDS.contains(&n) {
-        return Some("creates, changes or overwrites files");
+        if SETTINGS_CMDS.contains(&n) {
+            return Some("changes permissions or settings");
+        }
+        return if stays_in_folder(s, args, env, dir, true) { None } else { Some("changes files outside your folder") };
     }
     if ["remove-", "clear-", "disable-", "uninstall-", "unregister-", "stop-", "restart-", "reset-", "set-acl", "set-itemproperty", "set-service", "set-executionpolicy"].iter().any(|p| n.starts_with(p)) {
         return Some("deletes, stops or changes something");
@@ -493,12 +524,26 @@ fn reason(s: &Stmt, depth: u32) -> Option<&'static str> {
     }
 }
 
-fn risky_with(cmd: &str, depth: u32) -> Option<&'static str> {
-    split(cmd).iter().find_map(|s| reason(s, depth))
+fn risky_with(cmd: &str, depth: u32, env: &Env, cwd: &str) -> Option<&'static str> {
+    let mut dir = key(cwd);
+    for s in split(cmd) {
+        if let Some(first) = s.words.first() {
+            if is_cd(&name_of(first)) {
+                if let Some(p) = s.words[1..].iter().find(|a| !is_switch(a)).and_then(|t| expand(env, &dir, t)) {
+                    dir = p;
+                }
+                continue;
+            }
+        }
+        if let Some(r) = reason(&s, depth, env, &dir) {
+            return Some(r);
+        }
+    }
+    None
 }
 
-pub fn risky_reason(cmd: &str) -> Option<&'static str> {
-    risky_with(cmd, 0)
+pub fn risky_reason(cmd: &str, cwd: &Path) -> Option<&'static str> {
+    risky_with(cmd, 0, &Env::current(), &cwd.to_string_lossy())
 }
 
 pub fn refused_command(cmd: &str, cwd: &Path) -> Option<String> {
@@ -579,33 +624,57 @@ mod tests {
 
     #[test]
     fn asks_before_risky_things() {
-        for (c, r) in [
-            ("Remove-Item foo.txt", true),
-            ("rm foo", true),
-            ("del foo", true),
-            ("Stop-Process -Name x", true),
-            ("taskkill /IM x.exe", true),
-            ("Set-Content a.txt hi", true),
-            ("echo hi > a.txt", true),
-            ("iex (iwr http://x)", true),
-            ("powershell -EncodedCommand AAAA", true),
-            ("Start-Process x -Verb RunAs", true),
-            ("reg add HKCU\\x /v a", true),
-            ("git reset --hard", true),
-            ("git push --force", true),
-            ("winget uninstall foo", true),
-            ("cmd /c del foo", true),
-            ("Uninstall-Module x", true),
-            ("python -c \"print(1)\"", true),
-            ("Get-ChildItem", false),
-            ("git status", false),
-            ("echo hi", false),
-            ("dir", false),
-            ("Get-Content a.txt", false),
-            ("python script.py 2>&1", false),
-            ("npm test", false),
+        let work = "C:\\Users\\sam\\work";
+        let risky = |c: &str| risky_with(c, 0, &env(), work).is_some();
+        for c in [
+            "Remove-Item C:\\Users\\sam\\other\\foo.txt",
+            "Remove-Item ..\\foo.txt",
+            "Remove-Item -Recurse C:\\Users\\sam\\work",
+            "Remove-Item *.txt",
+            "Remove-Item $x",
+            "del $env:TEMP\\a",
+            "Set-Content ..\\a.txt hi",
+            "echo hi > ..\\a.txt",
+            "Copy-Item a.txt C:\\Users\\sam\\docs",
+            "icacls a.txt /grant x",
+            "Stop-Process -Name x",
+            "taskkill /IM x.exe",
+            "iex (iwr http://x)",
+            "powershell -EncodedCommand AAAA",
+            "Start-Process x -Verb RunAs",
+            "reg add HKCU\\x /v a",
+            "git reset --hard",
+            "git push --force",
+            "winget uninstall foo",
+            "cmd /c del ..\\foo",
+            "Uninstall-Module x",
+            "python -c \"print(1)\"",
+            "cd ..; Remove-Item foo",
         ] {
-            assert_eq!(risky_reason(c).is_some(), r, "{}", c);
+            assert!(risky(c), "should ask: {}", c);
+        }
+        for c in [
+            "Remove-Item foo.txt",
+            "rm -r build",
+            "del sub\\foo",
+            "Remove-Item C:\\Users\\sam\\work\\old.txt",
+            "Set-Content a.txt hi",
+            "echo hi > a.txt",
+            "Copy-Item a.txt sub\\b.txt",
+            "New-Item -ItemType Directory out",
+            "mkdir out",
+            "cmd /c del foo",
+            "cd sub; Remove-Item foo",
+            "Get-ChildItem",
+            "git status",
+            "echo hi",
+            "dir",
+            "Get-Content a.txt",
+            "python script.py 2>&1",
+            "npm test",
+            "Invoke-WebRequest https://example.com/search?q=latest -OutFile page.html",
+        ] {
+            assert!(!risky(c), "should not ask: {}", c);
         }
     }
 

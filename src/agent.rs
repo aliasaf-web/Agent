@@ -382,7 +382,6 @@ fn run_inner(sess: &mut Session, cfg: &Config, rx: &Receiver<String>) {
         return;
     };
     util::RUNNING.store(true, Ordering::SeqCst);
-    tools::reset_taint();
     sess.status = "running".into();
     sess.save();
     util::emit("state", "running");

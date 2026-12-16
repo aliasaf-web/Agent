@@ -294,9 +294,9 @@ fn reason(s: &Simple) -> Option<&'static str> {
     None
 }
 
-pub fn risky_reason(cmd: &str) -> Option<&'static str> {
+pub fn risky_reason(cmd: &str, cwd: &std::path::Path) -> Option<&'static str> {
     if cfg!(windows) {
-        return crate::guard_win::risky_reason(cmd);
+        return crate::guard_win::risky_reason(cmd, cwd);
     }
     parse(cmd).iter().find_map(reason)
 }
@@ -471,9 +471,6 @@ pub fn url_risk(u: &str) -> Option<&'static str> {
     if p.userinfo {
         return Some("puts a login in the address");
     }
-    if p.query.len() > 32 || p.path.len() > 200 {
-        return Some("carries data in the address");
-    }
     None
 }
 
@@ -482,7 +479,7 @@ mod tests {
     use super::*;
 
     fn risky(c: &str) -> bool {
-        risky_reason(c).is_some()
+        risky_reason(c, std::path::Path::new("/")).is_some()
     }
 
     #[test]
@@ -607,13 +604,11 @@ mod tests {
             "http://[::1]/",
             "http://printer.local/",
             "https://user:pass@93.184.216.34/",
-            "https://93.184.216.34/?d=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
         ] {
             assert!(url_risk(u).is_some(), "should be risky: {}", u);
         }
-        let long_path = format!("https://93.184.216.34/{}", "a".repeat(250));
-        assert!(url_risk(&long_path).is_some());
-        for u in ["https://93.184.216.34/", "https://93.184.216.34/docs/page.html", "https://93.184.216.34/?page=2"] {
+        let long = format!("https://93.184.216.34/{}?q={}", "a".repeat(250), "b".repeat(100));
+        for u in [long.as_str(), "https://93.184.216.34/", "https://93.184.216.34/docs/page.html", "https://93.184.216.34/?page=2"] {
             assert!(url_risk(u).is_none(), "should be fine: {}", u);
         }
     }

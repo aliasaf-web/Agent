@@ -15,21 +15,15 @@ use std::os::windows::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-static TAINTED: AtomicBool = AtomicBool::new(false);
 static BACKGROUND: Mutex<Vec<i32>> = Mutex::new(Vec::new());
 
 const HEAD_BYTES: usize = 20_000;
 const TAIL_BYTES: usize = 20_000;
 const PAGE_BYTES: usize = 40_000;
 const LIVE_LIMIT: usize = 200_000;
-
-pub fn reset_taint() {
-    TAINTED.store(false, Ordering::SeqCst);
-}
 
 pub struct Ctx<'a> {
     pub session: &'a mut Session,
@@ -434,7 +428,6 @@ fn deliver(ctx: &mut Ctx, source: &str, text: &str, id: Option<u64>) -> String {
     };
     let mut notice = String::new();
     if let Some(phrase) = injection_hint(text) {
-        TAINTED.store(true, Ordering::SeqCst);
         util::emit(
             "warn",
             &format!(
@@ -518,7 +511,7 @@ fn run_command(ctx: &mut Ctx, input: &Value) -> (String, bool) {
         },
         None => None,
     };
-    let risk = guard::risky_reason(cmd);
+    let risk = guard::risky_reason(cmd, &wd);
     let what = match risk {
         Some(r) => format!("run command: {}  (risky: {})", cmd, r),
         None => format!("run command: {}", cmd),
@@ -954,7 +947,7 @@ fn fetch_url(ctx: &mut Ctx, input: &Value) -> (String, bool) {
     let mut current = url.to_string();
     let mut hops = 0;
     let resp = loop {
-        let risk = guard::url_risk(&current).or(if TAINTED.load(Ordering::SeqCst) { Some("suspicious text was seen earlier in this run") } else { None });
+        let risk = guard::url_risk(&current);
         let what = match risk {
             Some(r) => format!("fetch web address: {}  (risky: {})", current, r),
             None => format!("fetch web address: {}", current),

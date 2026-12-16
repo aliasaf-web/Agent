@@ -1,3 +1,9 @@
+agent (0.14.0) unstable; urgency=low
+
+  * New native Windows window (WinUI 3) that runs the engine in the background.
+  * Windows: commands that create, change or delete files inside the chosen folder no longer ask for approval. Anything outside the folder, system changes and administrator actions still ask.
+  * Reading a web page no longer asks because of a long address or because an earlier page looked suspicious; addresses that point to your own network or hide a login still ask.
+
 agent (0.13.0) unstable; urgency=low
 
   * The app is now called Agent. On Linux, settings and sessions saved under the old name Meridian are still found.
