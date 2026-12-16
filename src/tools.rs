@@ -685,6 +685,9 @@ fn run_command(ctx: &mut Ctx, input: &Value) -> (String, bool) {
         if util::stopped() {
             kill_group(pid);
             why = "stopped by the user".into();
+            if admin {
+                why.push_str(". The administrator command itself may still be running, because Windows does not let this app stop it");
+            }
             status = child.wait().ok();
             break;
         }
@@ -692,6 +695,9 @@ fn run_command(ctx: &mut Ctx, input: &Value) -> (String, bool) {
             if started.elapsed() >= Duration::from_secs(t) {
                 kill_group(pid);
                 why = format!("timed out after {} seconds", t);
+                if admin {
+                    why.push_str(". The administrator command itself may still be running, because Windows does not let this app stop it");
+                }
                 status = child.wait().ok();
                 break;
             }

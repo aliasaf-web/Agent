@@ -10,7 +10,8 @@ namespace AgentApp;
 
 public sealed partial class MainWindow : Window
 {
-    private readonly EngineClient _engine = new();
+    private EngineClient _engine = new();
+    private bool _closing;
     private long _after;
     private bool _running;
     private bool _configured;
@@ -42,7 +43,11 @@ public sealed partial class MainWindow : Window
 
         _folder = LoadFolder();
         ShowFolder();
-        Closed += (_, _) => _engine.Dispose();
+        Closed += (_, _) =>
+        {
+            _closing = true;
+            _engine.Dispose();
+        };
         Title = "Agent " + Ui.Version;
         TitleText.Text = "Agent " + Ui.Version;
         Root.SizeChanged += Root_SizeChanged;
@@ -64,7 +69,14 @@ public sealed partial class MainWindow : Window
         try
         {
             _engine.EventReceived += e => DispatcherQueue.TryEnqueue(() => OnEvent(e));
-            _engine.Exited += () => DispatcherQueue.TryEnqueue(() => SetState("The engine stopped", false));
+            var mine = _engine;
+            _engine.Exited += () => DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_closing || mine != _engine) return;
+                SetState("The engine stopped", false);
+                SetRunning(false);
+                ShowRestart();
+            });
             _engine.Start();
             await _engine.WaitReady(TimeSpan.FromSeconds(30));
             var hello = await _engine.Call("hello");
@@ -416,5 +428,22 @@ public sealed partial class MainWindow : Window
             }
         }
         catch (Exception ex) { Log.Write("selftest failed: " + ex); }
+    }
+
+    private void ShowRestart()
+    {
+        var button = new Button { Content = "Restart Agent" };
+        var bar = new InfoBar { Severity = InfoBarSeverity.Error, Title = "Agent stopped unexpectedly", Message = "Your tasks are saved. Restart to carry on.", IsOpen = true, IsClosable = false, ActionButton = button };
+        button.Click += async (_, _) =>
+        {
+            Messages.Children.Remove(bar);
+            var old = _engine;
+            _engine = new EngineClient();
+            old.Dispose();
+            _after = 0;
+            await StartEngine();
+        };
+        Messages.Children.Add(bar);
+        if (_stickToEnd) ScrollEnd();
     }
 }

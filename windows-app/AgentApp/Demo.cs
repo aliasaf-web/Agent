@@ -14,7 +14,7 @@ public sealed partial class MainWindow
         EndStep(false, "exit code 1");
         BeginStep("read_file", "src\\parse.py");
         EndStep(true, "84 lines");
-        AppendAssistant("The date parser only accepts the ISO format, but the test uses day/month/year. I'll accept both formats.");
+        AppendAssistant("## What I found\n\nThe date parser only accepts the **ISO format**, but the test uses *day/month/year*. See [the docs](https://docs.python.org/3/library/datetime.html).\n\n1. Accept both formats\n2. Keep `fmt` as the first choice\n\n```python\nfor fmt in (\"%Y-%m-%d\", \"%d/%m/%Y\"):\n    try:\n        return datetime.strptime(text, fmt)\n    except ValueError:\n        pass\n```\n\n| Format | Example |\n|---|---|\n| ISO | 2026-12-15 |\n| UK | 15/12/2026 |\n\n- first point\n- second point\n");
         _currentText = null;
         BeginStep("edit_file", "src\\parse.py");
         _currentStep?.Append("- fmt = \"%Y-%m-%d\"\n", Ui.Bad(Root));

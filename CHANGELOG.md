@@ -1,3 +1,9 @@
+agent (0.16.1) unstable; urgency=low
+
+  * Windows window: answers are shown formatted (headings, bold and italic, lists, tables, links and code blocks with a Copy button).
+  * Windows window: if the engine stops unexpectedly, a Restart button appears.
+  * An administrator command that is stopped or times out now says that it may still be running, because Windows does not let this app stop it.
+
 agent (0.16.0) unstable; urgency=low
 
   * Windows: the AI can run a command with administrator rights when a task really needs it. Windows shows its own permission prompt and nothing runs unless you accept it. The same hard blocks on system folders still apply.

@@ -10,7 +10,7 @@ namespace AgentApp;
 
 public sealed partial class MainWindow
 {
-    private TextBlock? _currentText;
+    private MarkdownView? _currentText;
     private StepView? _currentStep;
     private bool _stickToEnd = true;
 
@@ -62,10 +62,10 @@ public sealed partial class MainWindow
         EmptyState.Visibility = Visibility.Collapsed;
         if (_currentText == null)
         {
-            _currentText = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, FontSize = 15, LineHeight = 24 };
+            _currentText = new MarkdownView();
             Messages.Children.Add(_currentText);
         }
-        _currentText.Text += text;
+        _currentText.Append(text);
     }
 
     private void AddNote(string kind, string text)
