@@ -1,6 +1,8 @@
 using Markdig;
 using Markdig.Extensions.Tables;
 using Markdig.Syntax;
+using Block = Markdig.Syntax.Block;
+using FontWeight = Windows.UI.Text.FontWeight;
 using Markdig.Syntax.Inlines;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
