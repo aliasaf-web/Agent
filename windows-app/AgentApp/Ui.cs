@@ -9,6 +9,8 @@ namespace AgentApp;
 /// <summary>Small helpers shared by the window code.</summary>
 public static class Ui
 {
+    public static string Version { get; } = typeof(Ui).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "";
+
     public static string Str(JsonNode? n)
     {
         if (n is JsonValue v && v.TryGetValue<string>(out var s)) return s;

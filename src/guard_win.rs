@@ -195,6 +195,7 @@ pub fn protected_for_delete(k: &str, env: &Env) -> Option<String> {
     protected(k, env)
 }
 
+#[allow(unused_assignments)]
 pub fn split(cmd: &str) -> Vec<Stmt> {
     let chars: Vec<char> = cmd.chars().collect();
     let mut out: Vec<Stmt> = vec![];

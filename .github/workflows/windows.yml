@@ -103,6 +103,7 @@ jobs:
         shell: pwsh
         run: |
           $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          "AGENT_VERSION=$ver" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
           & $iscc "/DAppVersion=$ver" windows\agent.iss
@@ -121,6 +122,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: windows-preview-build
-          name: Agent for Windows (preview of the new interface)
+          name: Agent for Windows ${{ env.AGENT_VERSION }} (preview of the new interface)
           prerelease: true
           files: out/Agent-Setup.exe

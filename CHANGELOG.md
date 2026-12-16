@@ -1,3 +1,7 @@
+agent (0.15.0) unstable; urgency=low
+
+  * Every build now has its own version number. It is shown in the window title and at the bottom of Settings, and the installer carries it.
+
 agent (0.14.0) unstable; urgency=low
 
   * New native Windows window (WinUI 3) that runs the engine in the background.

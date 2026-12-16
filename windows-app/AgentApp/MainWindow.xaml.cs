@@ -43,7 +43,8 @@ public sealed partial class MainWindow : Window
         _folder = LoadFolder();
         ShowFolder();
         Closed += (_, _) => _engine.Dispose();
-        Title = "Agent";
+        Title = "Agent " + Ui.Version;
+        TitleText.Text = "Agent " + Ui.Version;
         Root.SizeChanged += Root_SizeChanged;
         Root.Loaded += async (_, _) =>
         {

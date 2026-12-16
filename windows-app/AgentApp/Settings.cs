@@ -123,6 +123,7 @@ public sealed partial class MainWindow
         form.Children.Add(approval);
         form.Children.Add(mask);
         form.Children.Add(instructions);
+        form.Children.Add(new TextBlock { Text = "Agent version " + Ui.Version, Style = (Style)Root.Resources["SecondaryText"], FontSize = 12 });
 
         var dlg = new ContentDialog
         {
