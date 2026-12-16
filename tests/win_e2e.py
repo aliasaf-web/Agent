@@ -56,6 +56,12 @@ out = app(["go"], [["run_command", {"command": "echo hello-from-powershell"}]])
 r = results()
 check("a command runs through PowerShell and its output comes back", r and "hello-from-powershell" in r[0], (r, out))
 
+out = app(["go"], [["run_command", {"command": "echo admin-ok; whoami /groups | Select-String 'High Mandatory'", "as_administrator": True}]])
+r = results()
+check("a command can run with administrator rights and its output comes back", r and "admin-ok" in r[0] and "High Mandatory" in r[0], (r, out))
+out = app(["go"], [["run_command", {"command": "Remove-Item -Recurse C:\\Windows\\Temp\\x", "as_administrator": True}]])
+r = results()
+check("administrator commands still go through the system-folder block", r and "Refused" in r[0], (r, out))
 out = app(["go"], [["run_command", {"command": "Get-Location | Select-Object -ExpandProperty Path"}]])
 check("commands start in the working folder", results() and "\\work" in results()[0].lower(), (results(), out))
 

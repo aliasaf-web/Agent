@@ -93,6 +93,6 @@ Download Agent-Setup.exe from the Releases page of https://github.com/aliasaf-we
 What differs from the Linux version:
 - Commands run through Windows PowerShell. The app never deletes or overwrites the Windows folder, Program Files, other users' folders, a drive root or your whole home folder, and asks before other risky actions.
 - Plan mode and confined mode need a Linux feature and are not available. Turning them on stops commands from running.
-- There is no administrator password window. If a task needs administrator rights, the agent tells you what to run yourself.
+- When a task needs administrator rights, the agent asks to run that one command as administrator. Windows shows its own permission prompt, and nothing runs unless you accept it.
 - Settings are in %APPDATA%\agent and sessions in %LOCALAPPDATA%\agent.
 - For the terminal version, open a Terminal and run: "%LOCALAPPDATA%\Programs\Agent\bin\agent-cli.exe"

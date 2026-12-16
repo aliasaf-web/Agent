@@ -144,7 +144,7 @@ pub fn facts(cwd: &Path) -> String {
     let installers = found(INSTALLERS);
     let system: Vec<String> = found(PACKAGE_MANAGERS).into_iter().filter(|p| SYSTEM_MANAGERS.contains(&p.as_str())).collect();
     #[cfg(windows)]
-    let privilege = "normal user. Administrator actions are not available in this app on Windows; if a task needs them, tell the user what to run themselves".to_string();
+    let privilege = "normal user. For a command that needs administrator rights, set as_administrator to true; Windows then asks the user to accept it".to_string();
     #[cfg(windows)]
     let shell = "Windows PowerShell; commands run through powershell -Command (use PowerShell syntax, not sh)".to_string();
     #[cfg(unix)]
@@ -164,7 +164,7 @@ pub fn facts(cwd: &Path) -> String {
     #[cfg(windows)]
     let install_note = {
         let _ = (&installers, &system);
-        "Installing software: first check whether it is already installed (Get-Command NAME, or the package manager's own query). Prefer installs that need no administrator rights (winget with --scope user, pip install --user, npm in the project folder, or a portable download into the user's folders). Do not run commands that need administrator rights; tell the user what to run instead.".to_string()
+        "Installing software: first check whether it is already installed (Get-Command NAME, or the package manager's own query). Prefer installs that need no administrator rights (winget with --scope user, pip install --user, npm in the project folder, or a portable download into the user's folders). If something truly needs administrator rights, run that command with as_administrator set to true and say why; Windows asks the user to accept. If a task needs a program that is missing, install it for the current user, check that it runs, then carry on; a program installed during this task may not be on the path yet, so call it by its full path.".to_string()
     };
     #[cfg(unix)]
     let install_note = format!(

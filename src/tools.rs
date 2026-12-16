@@ -35,6 +35,19 @@ pub struct Ctx<'a> {
 }
 
 pub fn definitions() -> Vec<Value> {
+    #[allow(unused_mut)]
+    let mut list = base_definitions();
+    #[cfg(windows)]
+    if let Some(props) = list[0]["input_schema"]["properties"].as_object_mut() {
+        props.insert(
+            "as_administrator".into(),
+            json!({"type": "boolean", "description": "Run the command with administrator rights. Windows shows its own permission prompt and the user must accept it. Use only when the command really needs administrator rights, and say why. Not for background commands."}),
+        );
+    }
+    list
+}
+
+fn base_definitions() -> Vec<Value> {
     vec![
         json!({"name": "run_command",
             "description": "Run a shell command (sh -c) on the user's computer and return its output and exit code. Standard error is included. Use background=true for programs that keep running (servers, watchers); then use read_output and stop_process.",
@@ -485,6 +498,26 @@ fn kill_group(pid: i32) {
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// Builds the command line that runs `cmd` in an elevated PowerShell (Windows shows its own permission prompt)
+/// and brings the output and exit code back.
+#[cfg(windows)]
+fn elevated_wrapper(out_path: &Path, cmd: &str) -> Result<String, String> {
+    let quote = |p: &Path| format!("'{}'", p.to_string_lossy().replace('\'', "''"));
+    let result = out_path.with_extension("admin.txt");
+    let script = out_path.with_extension("admin.ps1");
+    let body = format!(
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\r\n$ErrorActionPreference = 'Continue'\r\n& {{\r\n{}\r\n}} *>&1 | Out-File -Encoding utf8 -FilePath {}\r\nexit $LASTEXITCODE\r\n",
+        cmd,
+        quote(&result)
+    );
+    fs::write(&script, body.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "$p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',{script}; if (Test-Path {result}) {{ Get-Content -Raw {result} }}; exit $p.ExitCode",
+        script = quote(&script),
+        result = quote(&result)
+    ))
+}
+
 fn run_command(ctx: &mut Ctx, input: &Value) -> (String, bool) {
     let Some(cmd) = input["command"].as_str() else {
         return ("Missing required argument: command.".into(), true);
@@ -511,7 +544,11 @@ fn run_command(ctx: &mut Ctx, input: &Value) -> (String, bool) {
         },
         None => None,
     };
-    let risk = guard::risky_reason(cmd, &wd);
+    let admin = cfg!(windows) && input["as_administrator"].as_bool().unwrap_or(false);
+    if admin && input["background"].as_bool().unwrap_or(false) {
+        return ("Administrator commands cannot run in the background. Run it in the foreground.".into(), true);
+    }
+    let risk = if admin { Some("runs with administrator rights") } else { guard::risky_reason(cmd, &wd) };
     let what = match risk {
         Some(r) => format!("run command: {}  (risky: {})", cmd, r),
         None => format!("run command: {}", cmd),
@@ -531,9 +568,19 @@ fn run_command(ctx: &mut Ctx, input: &Value) -> (String, bool) {
     #[cfg(windows)]
     let mut c = Command::new("powershell.exe");
     #[cfg(windows)]
-    c.args(["-NoProfile", "-NonInteractive", "-Command"])
-        .arg(format!("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8; {}", cmd))
-        .creation_flags(CREATE_NO_WINDOW);
+    {
+        let line = if admin {
+            match elevated_wrapper(&out_path, cmd) {
+                Ok(l) => l,
+                Err(e) => return (format!("Could not prepare the administrator command: {}", e), true),
+            }
+        } else {
+            cmd.to_string()
+        };
+        c.args(["-NoProfile", "-NonInteractive", "-Command"])
+            .arg(format!("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8; {}", line))
+            .creation_flags(CREATE_NO_WINDOW);
+    }
     c.current_dir(&wd).stdin(Stdio::null());
     for (k, v) in askpass::env() {
         c.env(k, v);

@@ -1,3 +1,7 @@
+agent (0.16.0) unstable; urgency=low
+
+  * Windows: the AI can run a command with administrator rights when a task really needs it. Windows shows its own permission prompt and nothing runs unless you accept it. The same hard blocks on system folders still apply.
+
 agent (0.15.1) unstable; urgency=low
 
   * At the start of every task the AI is told which common programs are installed on the computer and which are not (Python, Node, Git and others), so it stops trying programs that are missing. Windows Store shortcuts for Python are not counted as installed.
