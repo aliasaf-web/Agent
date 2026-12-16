@@ -1,3 +1,8 @@
+agent (0.15.1) unstable; urgency=low
+
+  * At the start of every task the AI is told which common programs are installed on the computer and which are not (Python, Node, Git and others), so it stops trying programs that are missing. Windows Store shortcuts for Python are not counted as installed.
+  * The AI is told to install a missing program for the current user when a task needs it, check that it runs, and then carry on.
+
 agent (0.15.0) unstable; urgency=low
 
   * Every build now has its own version number. It is shown in the window title and at the bottom of Settings, and the installer carries it.

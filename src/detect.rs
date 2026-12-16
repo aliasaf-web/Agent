@@ -13,6 +13,40 @@ const INSTALLERS: &[&str] = &[
     "mvn", "gradle",
 ];
 
+const PROGRAMS: &[&str] = &[
+    "python", "python3", "py", "node", "git", "curl", "tar", "java", "go", "cargo", "rustc", "dotnet", "ffmpeg", "7z", "docker", "wsl", "pwsh", "code",
+];
+
+/// True when a real program with this name is on the path. On Windows the Microsoft Store shortcuts for Python
+/// (in WindowsApps) are not counted, because running them only opens the Store.
+fn installed(name: &str) -> bool {
+    #[cfg(windows)]
+    {
+        let store_stub = name.starts_with("python");
+        std::env::var_os("PATH").map_or(false, |paths| {
+            std::env::split_paths(&paths).any(|dir| {
+                if store_stub && dir.to_string_lossy().to_lowercase().contains("windowsapps") {
+                    return false;
+                }
+                ["", ".exe", ".cmd", ".bat", ".com"].iter().any(|e| dir.join(format!("{}{}", name, e)).is_file())
+            })
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        util::which(name)
+    }
+}
+
+fn programs_note() -> String {
+    let (have, missing): (Vec<&str>, Vec<&str>) = PROGRAMS.iter().partition(|p| installed(p));
+    format!(
+        "Programs installed: {}. Programs not installed: {}. Do not try a program that is not installed; if the task needs one, install it for the user (see below) or use another way. To read a web page, use the fetch_url tool.",
+        list_or_none(have.iter().map(|s| s.to_string()).collect()),
+        list_or_none(missing.iter().map(|s| s.to_string()).collect()),
+    )
+}
+
 fn found(list: &[&str]) -> Vec<String> {
     list.iter()
         .filter(|c| util::which(c))
@@ -139,7 +173,7 @@ pub fn facts(cwd: &Path) -> String {
         list_or_none(system)
     );
     format!(
-        "- Operating system: {} ({}), kernel {}\n- Architecture: {}\n- User shell: {}\n- Privilege: {}\n- Package managers found: {}\n- Language installers found: {}\n- Working directory: {}\n- {}",
+        "- Operating system: {} ({}), kernel {}\n- Architecture: {}\n- User shell: {}\n- Privilege: {}\n- Package managers found: {}\n- Language installers found: {}\n- Working directory: {}\n- {}\n- {}",
         os_name(),
         std::env::consts::OS,
         kernel(),
@@ -149,6 +183,20 @@ pub fn facts(cwd: &Path) -> String {
         list_or_none(found(PACKAGE_MANAGERS)),
         list_or_none(found(INSTALLERS)),
         cwd.display(),
+        programs_note(),
         install_note
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn facts_say_what_is_and_is_not_installed() {
+        let note = programs_note();
+        assert!(note.contains("Programs installed:") && note.contains("Programs not installed:"));
+        assert!(note.contains("fetch_url"));
+        assert!(!note.contains("Programs installed: none found. Programs not installed: none found"));
+    }
 }
