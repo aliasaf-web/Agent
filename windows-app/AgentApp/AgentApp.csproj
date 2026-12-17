@@ -16,7 +16,7 @@
     <EnableMsixTooling>true</EnableMsixTooling>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.16.1</Version>
+    <Version>0.16.2</Version>
     <Product>Agent</Product>
   </PropertyGroup>
   <ItemGroup>

@@ -40,6 +40,7 @@ public sealed partial class MainWindow : Window
         var esc = new KeyboardAccelerator { Key = VirtualKey.Escape };
         esc.Invoked += (_, a) => { if (_running) { Stop_Click(this, new RoutedEventArgs()); a.Handled = true; } };
         Root.KeyboardAccelerators.Add(esc);
+        Root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
 
         _folder = LoadFolder();
         ShowFolder();

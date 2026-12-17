@@ -1,3 +1,9 @@
+agent (0.16.2) unstable; urgency=low
+
+  * New icon: a spark on a violet-to-blue background, replacing the globe that looked like a web browser.
+  * Windows window: Enter now sends the message (Shift+Enter starts a new line); the multi-line box was swallowing the key.
+  * Windows window: the "Esc" hint bubble no longer appears when clicking around; the Esc shortcut still stops a running task.
+
 agent (0.16.1) unstable; urgency=low
 
   * Windows window: answers are shown formatted (headings, bold and italic, lists, tables, links and code blocks with a Copy button).

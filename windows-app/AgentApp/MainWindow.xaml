@@ -151,7 +151,7 @@
                         </Grid>
                         <TextBox x:Name="InputBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="220"
                                  PlaceholderText="Ask Agent to do something   (Enter to send, Shift+Enter for a new line)"
-                                 BorderThickness="0" Background="Transparent" KeyDown="Input_KeyDown" />
+                                 BorderThickness="0" Background="Transparent" PreviewKeyDown="Input_KeyDown" />
                         <Grid Grid.Row="2" Margin="0,6,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
