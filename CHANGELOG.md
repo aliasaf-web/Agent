@@ -1,3 +1,7 @@
+agent (0.16.3) unstable; urgency=low
+
+  * After a run that created, changed or ran something, the AI is asked once to check its work against the original request with a tool before it gives its final answer, and to fix anything missing or wrong. Runs that only read things are not checked. The extra step is shown as "Checked the work before finishing".
+
 agent (0.16.2) unstable; urgency=low
 
   * New icon: a spark on a violet-to-blue background, replacing the globe that looked like a web browser.

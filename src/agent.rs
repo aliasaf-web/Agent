@@ -13,6 +13,14 @@ use std::time::Duration;
 const KEEP_RECENT: usize = 6;
 const RETRY_DELAYS: [u64; 6] = [2, 4, 8, 16, 32, 60];
 
+/// Tools that do not change anything, so a run that used only these needs no final check.
+const READ_ONLY_TOOLS: &[&str] = &["read_file", "fetch_url", "read_output", "update_tasks", "memory_list", "memory_save", "memory_delete", "stop_process"];
+
+/// Marks the message the agent adds itself before finishing a run that changed something.
+pub const CHECK_MARK: &str = "[Self-check]";
+
+const CHECK_PROMPT: &str = "[Self-check] Before you finish, check your work against what the user originally asked for. Look at the real result with a tool (run the test, open the file, read the output) and compare it with every part of the request. If anything is missing, wrong or unverified, fix it now. If everything checks out, give your final answer and say briefly what you verified.";
+
 pub fn build_system(cfg: &Config, sess: &Session, facts: &str) -> String {
     let cwd = PathBuf::from(&sess.cwd);
     let mut s = String::from(
@@ -418,6 +426,8 @@ fn run_inner(sess: &mut Session, cfg: &Config, rx: &Receiver<String>) {
     let mut steps: u64 = 0;
     let mut recent: Vec<String> = vec![];
     let mut compacted_for_error = false;
+    let mut changed = false;
+    let mut checked = false;
 
     loop {
         if util::stopped() {
@@ -549,6 +559,14 @@ fn run_inner(sess: &mut Session, cfg: &Config, rx: &Receiver<String>) {
                 sess.save();
                 continue;
             }
+            if changed && !checked {
+                checked = true;
+                changed = false;
+                util::emit("info", "checking the work before finishing");
+                sess.messages.push(Msg::user_text(CHECK_PROMPT));
+                sess.save();
+                continue;
+            }
             sess.status = "finished".into();
             sess.save();
             util::emit("done", "— finished —");
@@ -561,6 +579,9 @@ fn run_inner(sess: &mut Session, cfg: &Config, rx: &Receiver<String>) {
         for (id, name, input) in uses {
             util::emit("tool", &format!("{}\u{1f}{}", name, util::clip(&tools::summarize(&name, &input), 200)));
             sess.journal(json!({"phase": "intent", "tool": name, "input": input}));
+            if !READ_ONLY_TOOLS.contains(&name.as_str()) {
+                changed = true;
+            }
             let key = format!("{}{}", name, input);
             recent.push(key.clone());
             if recent.len() > 10 {

@@ -46,7 +46,8 @@ def scenario(kind, port, mode):
         s = json.load(open(os.path.join(sess_root, ids[0], "session.json")))
         check(f"{label}: status finished", s["status"] == "finished", s["status"])
         roles = [m["role"] for m in s["messages"]]
-        check(f"{label}: message order", roles == ["user", "assistant", "user", "assistant"], str(roles))
+        check(f"{label}: message order, with one check of the work before finishing", roles == ["user", "assistant", "user", "assistant", "user", "assistant"], str(roles))
+        check(f"{label}: the check message is marked", s["messages"][4]["parts"][0]["text"].startswith("[Self-check]"), str(s["messages"][4]))
         j = open(os.path.join(sess_root, ids[0], "journal.jsonl")).read().splitlines()
         check(f"{label}: intent written before result", json.loads(j[0])["phase"] == "intent" and json.loads(j[1])["phase"] == "result")
         mode_bits = os.stat(os.path.join(sess_root, ids[0], "session.json")).st_mode & 0o777

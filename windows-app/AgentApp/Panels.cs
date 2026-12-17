@@ -158,7 +158,8 @@ public sealed partial class MainWindow
                             var text = Ui.Str(p?["text"]);
                             if (role == "user")
                             {
-                                if (text.StartsWith("[Attached file: ")) AddChip("📎 " + text.Split('\n')[0].Replace("[Attached file: ", "").TrimEnd(']'));
+                                if (text.StartsWith("[Self-check]")) AddNote("info", "Checked the work before finishing");
+                                else if (text.StartsWith("[Attached file: ")) AddChip("📎 " + text.Split('\n')[0].Replace("[Attached file: ", "").TrimEnd(']'));
                                 else AddUser(text, false);
                             }
                             else
