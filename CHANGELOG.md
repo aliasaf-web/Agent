@@ -1,6 +1,6 @@
-agent (0.17.0) unstable; urgency=low
+agent (0.17.1) unstable; urgency=low
 
-  * New web_search tool. It uses the search built into the AI service when there is one (Anthropic, Gemini, OpenAI), and otherwise a public search page. It needs no approval because it changes nothing. The AI then reads pages with fetch_url.
+  * The web search tool added in 0.17.0 is removed. It made answers worse. Everything else behaves as in 0.16.3.
 
 agent (0.16.3) unstable; urgency=low
 

@@ -109,11 +109,11 @@ fn classify(status: u16, body: String, retry_after: Option<u64>) -> ApiError {
     ApiError { kind, status: Some(status), body, retry_after }
 }
 
-pub(crate) fn base(p: &Provider) -> String {
+fn base(p: &Provider) -> String {
     p.base_url.trim_end_matches('/').to_string()
 }
 
-pub(crate) fn versioned(p: &Provider, tail: &str) -> String {
+fn versioned(p: &Provider, tail: &str) -> String {
     let b = base(p);
     if b.ends_with("/v1") {
         format!("{}/{}", b, tail)
@@ -138,7 +138,7 @@ fn models_url(p: &Provider) -> String {
     }
 }
 
-pub(crate) fn prepare(p: &Provider, req: ureq::Request) -> ureq::Request {
+fn prepare(p: &Provider, req: ureq::Request) -> ureq::Request {
     let mut req = req;
     if p.kind == "anthropic" {
         req = req.set("anthropic-version", "2023-06-01");
@@ -156,7 +156,7 @@ pub(crate) fn prepare(p: &Provider, req: ureq::Request) -> ureq::Request {
     }
 }
 
-pub(crate) fn agent(read_secs: u64) -> ureq::Agent {
+fn agent(read_secs: u64) -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(30))
         .timeout_read(Duration::from_secs(read_secs))

@@ -10,7 +10,6 @@ mod attach;
 mod check;
 mod config;
 mod core;
-mod websearch;
 mod engine;
 mod detect;
 mod guard;
