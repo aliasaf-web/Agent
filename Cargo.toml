@@ -1,6 +1,6 @@
 [package]
 name = "agent"
-version = "0.17.1"
+version = "0.17.2"
 edition = "2021"
 description = "General-purpose AI agent for the terminal"
 license = "MIT"

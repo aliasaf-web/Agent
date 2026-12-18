@@ -1,3 +1,7 @@
+agent (0.17.2) unstable; urgency=low
+
+  * Windows: the AI is told that curl and wget are PowerShell shortcuts for Invoke-WebRequest and that curl.exe is the real curl, so its first web command no longer fails.
+
 agent (0.17.1) unstable; urgency=low
 
   * The web search tool added in 0.17.0 is removed. It made answers worse. Everything else behaves as in 0.16.3.

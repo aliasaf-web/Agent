@@ -146,7 +146,7 @@ pub fn facts(cwd: &Path) -> String {
     #[cfg(windows)]
     let privilege = "normal user. For a command that needs administrator rights, set as_administrator to true; Windows then asks the user to accept it".to_string();
     #[cfg(windows)]
-    let shell = "Windows PowerShell; commands run through powershell -Command (use PowerShell syntax, not sh)".to_string();
+    let shell = "Windows PowerShell; commands run through powershell -Command (use PowerShell syntax, not sh). In it, curl and wget are shortcuts for Invoke-WebRequest and do not take the usual options; write curl.exe for the real curl program, or use Invoke-WebRequest".to_string();
     #[cfg(unix)]
     let euid = unsafe { libc::geteuid() };
     #[cfg(unix)]
