@@ -41,7 +41,7 @@ fn installed(name: &str) -> bool {
 fn programs_note() -> String {
     let (have, missing): (Vec<&str>, Vec<&str>) = PROGRAMS.iter().partition(|p| installed(p));
     format!(
-        "Programs installed: {}. Programs not installed: {}. Do not try a program that is not installed; if the task needs one, install it for the user (see below) or use another way. To read a web page, use the fetch_url tool.",
+        "Programs installed: {}. Programs not installed: {}. Do not try a program that is not installed; if the task needs one, install it for the user (see below) or use another way. To find something on the web use the web_search tool, and to read a page use the fetch_url tool.",
         list_or_none(have.iter().map(|s| s.to_string()).collect()),
         list_or_none(missing.iter().map(|s| s.to_string()).collect()),
     )

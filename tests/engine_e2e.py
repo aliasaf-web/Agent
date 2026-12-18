@@ -110,6 +110,27 @@ def mock(steps):
     mock.used = True
 
 
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+SEARCH_PAGE = b'<div><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fnews&amp;rut=1">Example Title</a><a class="result__snippet" href="x">A short snippet</a></div>'
+
+
+class SearchPage(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        self.wfile.write(SEARCH_PAGE)
+
+    def log_message(self, *a):
+        pass
+
+
+search_srv = HTTPServer(("127.0.0.1", PORT + 1), SearchPage)
+threading.Thread(target=search_srv.serve_forever, daemon=True).start()
+env["AGENT_SEARCH_URL"] = "http://127.0.0.1:%d/html/" % (PORT + 1)
+
 srv = subprocess.Popen([sys.executable, os.path.join(HERE, "mock_provider.py"), str(PORT), "script"], env=env)
 time.sleep(1.5)
 try:
@@ -178,6 +199,18 @@ try:
     time.sleep(1)
     e.call("stop")
     check("stop ends a long command promptly", e.idle())
+
+    mock([["web_search", {"query": "latest news"}]])
+    with e.lock:
+        approvals_before = len([x for x in e.events if x["kind"] == "approval"])
+    e.call("submit", text="search for something")
+    check("a web search run finishes without asking", e.idle())
+    with e.lock:
+        approvals_after = len([x for x in e.events if x["kind"] == "approval"])
+    check("searching the web does not ask for approval", approvals_after == approvals_before)
+    h = e.call("history")
+    blob = json.dumps(h["session"]["messages"])
+    check("search results come back with titles and addresses", "Example Title" in blob and "https://example.org/news" in blob and "A short snippet" in blob, blob[:600])
 
     r = e.call("new")
     check("new starts an empty session", r["ok"]); e.idle()

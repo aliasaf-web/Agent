@@ -14,7 +14,7 @@ const KEEP_RECENT: usize = 6;
 const RETRY_DELAYS: [u64; 6] = [2, 4, 8, 16, 32, 60];
 
 /// Tools that do not change anything, so a run that used only these needs no final check.
-const READ_ONLY_TOOLS: &[&str] = &["read_file", "fetch_url", "read_output", "update_tasks", "memory_list", "memory_save", "memory_delete", "stop_process"];
+const READ_ONLY_TOOLS: &[&str] = &["read_file", "fetch_url", "web_search", "read_output", "update_tasks", "memory_list", "memory_save", "memory_delete", "stop_process"];
 
 /// Marks the message the agent adds itself before finishing a run that changed something.
 pub const CHECK_MARK: &str = "[Self-check]";
