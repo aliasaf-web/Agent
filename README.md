@@ -4,14 +4,18 @@ A general-purpose AI agent for the terminal. It works with any service that spea
 
 ## Install on Debian 13 (step by step)
 
-1. Download `agent_0.1.0_amd64.deb` to your Downloads folder.
+1. Download the `.deb` file (its name looks like `agent_VERSION_amd64.deb`) to your Downloads folder.
 2. Open the **Terminal** program.
 3. Type this and press Enter (it asks for your password; nothing shows while you type it):
 
-       sudo apt install ~/Downloads/agent_0.1.0_amd64.deb
+       sudo apt install ~/Downloads/agent_*_amd64.deb
 
 4. Open **Agent** from your applications menu. A window opens. (If you prefer the terminal, type `agent` instead.)
 5. The first time, the window asks you to connect a service: its kind, web address, your key, and the model. Your key is saved in a file only you can read.
+
+## Building from source
+
+You need Rust (https://rustup.rs) and, for the window, the GTK 4 development files and pkg-config. On Debian: `sudo apt install libgtk-4-dev pkg-config build-essential`. Then run `cargo build --release`. To build without the window (terminal and engine only), run `cargo build --release --no-default-features`. `sh run-tests.sh` runs all the tests as a normal user.
 
 ## Using it
 
@@ -94,5 +98,6 @@ What differs from the Linux version:
 - Commands run through Windows PowerShell. The app never deletes or overwrites the Windows folder, Program Files, other users' folders, a drive root or your whole home folder, and asks before other risky actions.
 - Plan mode and confined mode need a Linux feature and are not available. Turning them on stops commands from running.
 - When a task needs administrator rights, the agent asks to run that one command as administrator. Windows shows its own permission prompt, and nothing runs unless you accept it.
+- The Windows Settings window does not yet have the backup service, MCP programs, context and step limits, keys read from an environment variable, or settings export and import. The terminal version and the settings file can still set them.
 - Settings are in %APPDATA%\agent and sessions in %LOCALAPPDATA%\agent.
 - For the terminal version, open a Terminal and run: "%LOCALAPPDATA%\Programs\Agent\bin\agent-cli.exe"

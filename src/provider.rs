@@ -80,14 +80,14 @@ pub fn explain(e: &ApiError) -> String {
 
 fn classify(status: u16, body: String, retry_after: Option<u64>) -> ApiError {
     let b = body.to_lowercase();
-    let kind = if status == 402
+    let kind = if status == 401 || status == 403 {
+        Kind::Auth
+    } else if status == 402
         || b.contains("insufficient_quota")
         || b.contains("credit balance")
         || b.contains("billing")
     {
         Kind::Billing
-    } else if status == 401 || status == 403 {
-        Kind::Auth
     } else if status == 413
         || b.contains("context_length")
         || b.contains("context length")
@@ -748,6 +748,8 @@ mod tests {
     #[test]
     fn classifies_errors() {
         assert_eq!(classify(401, "bad key".into(), None).kind, Kind::Auth);
+        assert_eq!(classify(401, "invalid key, see your billing page".into(), None).kind, Kind::Auth);
+        assert_eq!(classify(403, "check your billing and quota".into(), None).kind, Kind::Auth);
         assert_eq!(classify(429, "slow down".into(), None).kind, Kind::RateLimit);
         assert_eq!(classify(429, "insufficient_quota".into(), None).kind, Kind::Billing);
         assert_eq!(classify(400, "prompt is too long".into(), None).kind, Kind::Context);

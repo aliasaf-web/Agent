@@ -624,6 +624,14 @@ mod tests {
     }
 
     #[test]
+    fn finds_commands_inside_substitutions() {
+        let inner = crate::guard::inner_commands("echo \"$(Remove-Item C:\\Windows\\x)\" and $(Get-Date)");
+        assert_eq!(inner.len(), 2);
+        assert!(inner[0].starts_with("Remove-Item"));
+        assert!(refused_with(&inner[0], "C:\\Users\\sam\\work", &env(), 0).is_some());
+    }
+
+    #[test]
     fn asks_before_risky_things() {
         let work = "C:\\Users\\sam\\work";
         let risky = |c: &str| risky_with(c, 0, &env(), work).is_some();

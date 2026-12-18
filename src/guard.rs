@@ -295,10 +295,59 @@ fn reason(s: &Simple) -> Option<&'static str> {
 }
 
 pub fn risky_reason(cmd: &str, cwd: &std::path::Path) -> Option<&'static str> {
+    risky_here(cmd, cwd).or_else(|| inner_commands(cmd).iter().find_map(|inner| risky_reason(inner, cwd)))
+}
+
+fn risky_here(cmd: &str, cwd: &std::path::Path) -> Option<&'static str> {
     if cfg!(windows) {
         return crate::guard_win::risky_reason(cmd, cwd);
     }
     parse(cmd).iter().find_map(reason)
+}
+
+/// The commands written inside `$( ... )` (and, outside Windows, inside backticks), even when they sit in quotes,
+/// where the word parser would otherwise take them for plain text.
+pub fn inner_commands(cmd: &str) -> Vec<String> {
+    let chars: Vec<char> = cmd.chars().collect();
+    let mut out = vec![];
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '$' && chars.get(i + 1) == Some(&'(') {
+            let mut depth = 0;
+            let mut j = i + 1;
+            while j < chars.len() {
+                match chars[j] {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+                j += 1;
+            }
+            let inner: String = chars[i + 2..j.min(chars.len())].iter().collect();
+            if !inner.trim().is_empty() && inner.len() < cmd.len() {
+                out.push(inner);
+            }
+            i += 2;
+        } else if chars[i] == '`' && !cfg!(windows) {
+            if let Some(len) = chars[i + 1..].iter().position(|c| *c == '`') {
+                let inner: String = chars[i + 1..i + 1 + len].iter().collect();
+                if !inner.trim().is_empty() {
+                    out.push(inner);
+                }
+                i += len + 2;
+            } else {
+                i += 1;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    out
 }
 
 fn expand(dir: &Path, arg: &str) -> PathBuf {
@@ -321,6 +370,10 @@ fn deletes(name: &str, args: &[String]) -> bool {
 }
 
 pub fn refused_command(cmd: &str, cwd: &Path) -> Option<String> {
+    refused_here(cmd, cwd).or_else(|| inner_commands(cmd).iter().find_map(|inner| refused_command(inner, cwd)))
+}
+
+fn refused_here(cmd: &str, cwd: &Path) -> Option<String> {
     if cfg!(windows) {
         return crate::guard_win::refused_command(cmd, cwd);
     }
@@ -628,5 +681,16 @@ mod tests {
         assert!(p[1].piped_in);
         assert_eq!(p[1].redirects, vec![("out.txt".to_string(), false)]);
         assert_eq!(p[2].redirects, vec![("log".to_string(), true)]);
+    }
+
+    #[test]
+    fn looks_inside_command_substitutions() {
+        let cwd = Path::new("/home/x/work");
+        assert!(refused_command("echo \"$(rm -rf /)\"", cwd).is_some());
+        assert!(refused_command("echo \"`rm -rf /`\"", cwd).is_some());
+        assert!(refused_command("echo \"$(echo $(rm -rf /etc))\"", cwd).is_some());
+        assert!(refused_command("echo \"$(date)\"", cwd).is_none());
+        assert!(risky_reason("echo \"$(rm -rf build)\"", cwd).is_some());
+        assert!(risky_reason("echo \"$(date)\" ", cwd).is_none());
     }
 }

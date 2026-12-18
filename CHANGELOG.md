@@ -1,3 +1,13 @@
+agent (0.17.3) unstable; urgency=low
+
+  * Windows: attached pictures no longer overwrite each other (every picture was getting the same file name).
+  * Commands hidden inside quotes with $( ) or backticks are now checked like any other command.
+  * Reading a very large file or web page no longer fills the memory; the first 20 MB is read and the AI is told the rest was left out.
+  * A key that is rejected is reported as a key problem even when the message mentions billing.
+  * An internal error is now written to the log together with where it happened.
+  * The build and the downloads are only updated from the main branch, and two builds can no longer overwrite each other.
+  * Linux tests now run on GitHub as well. README: install and build instructions brought up to date, and the Windows Settings gaps are listed.
+
 agent (0.17.2) unstable; urgency=low
 
   * Windows: the AI is told that curl and wget are PowerShell shortcuts for Invoke-WebRequest and that curl.exe is the real curl, so its first web command no longer fails.

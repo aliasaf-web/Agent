@@ -95,6 +95,11 @@ fn main() {
     if args.first().map(|a| a == "--askpass").unwrap_or(false) {
         std::process::exit(askpass::helper(&args[1..]));
     }
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        util::diag(&format!("panic: {} | {}", info, std::backtrace::Backtrace::force_capture()));
+        previous(info);
+    }));
     if args.iter().any(|a| a == "--version" || a == "-V") {
         println!("agent {}", VERSION);
         return;

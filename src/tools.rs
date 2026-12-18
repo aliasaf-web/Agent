@@ -18,6 +18,9 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+/// The most a file or web page read puts into memory at once.
+const MAX_READ_BYTES: u64 = 20 * 1024 * 1024;
+
 static BACKGROUND: Mutex<Vec<i32>> = Mutex::new(Vec::new());
 
 const HEAD_BYTES: usize = 20_000;
@@ -783,11 +786,17 @@ fn read_file(ctx: &mut Ctx, input: &Value) -> (String, bool) {
     if let Some(why) = sandbox::file_check(ctx.cfg, &path, false) {
         return (format!("Refused: {} ({}).", path.display(), why), true);
     }
-    let bytes = match fs::read(&path) {
-        Ok(b) => b,
+    let mut bytes = Vec::new();
+    match File::open(&path).and_then(|f| f.take(MAX_READ_BYTES + 1).read_to_end(&mut bytes)) {
+        Ok(_) => {}
         Err(e) => return (format!("Cannot read {}: {}", path.display(), e), true),
-    };
-    let text = String::from_utf8_lossy(&bytes).to_string();
+    }
+    let cut = bytes.len() as u64 > MAX_READ_BYTES;
+    bytes.truncate(MAX_READ_BYTES as usize);
+    let mut text = String::from_utf8_lossy(&bytes).to_string();
+    if cut {
+        text.push_str("\n[The file is larger than 20 MB; only the first 20 MB was read.]");
+    }
     let lines: Vec<&str> = text.lines().collect();
     let start = input["start_line"].as_u64().unwrap_or(1).max(1) as usize;
     let end = input["end_line"].as_u64().map(|e| e as usize).unwrap_or(lines.len()).min(lines.len());
@@ -1032,10 +1041,15 @@ fn fetch_url(ctx: &mut Ctx, input: &Value) -> (String, bool) {
     };
     let ctype = resp.content_type().to_string();
     let mut bytes = Vec::new();
-    if let Err(e) = resp.into_reader().read_to_end(&mut bytes) {
+    if let Err(e) = resp.into_reader().take(MAX_READ_BYTES + 1).read_to_end(&mut bytes) {
         return (format!("The download broke off: {}", e), true);
     }
-    let raw = String::from_utf8_lossy(&bytes).to_string();
+    let cut = bytes.len() as u64 > MAX_READ_BYTES;
+    bytes.truncate(MAX_READ_BYTES as usize);
+    let mut raw = String::from_utf8_lossy(&bytes).to_string();
+    if cut {
+        raw.push_str("\n[The download was cut after 20 MB; the rest was not read.]");
+    }
     let text = if ctype.contains("html") { html_to_text(&raw) } else { raw };
     (deliver(ctx, &format!("web page {}", current), &text, None), false)
 }

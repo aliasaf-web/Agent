@@ -374,8 +374,10 @@ pub fn delegate(ctx: &mut Ctx, task: &str) -> (String, bool) {
 
 pub fn run(sess: &mut Session, cfg: &Config, rx: &Receiver<String>) {
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_inner(sess, cfg, rx)));
-    if outcome.is_err() {
-        util::emit("error", "An internal error stopped the agent. Everything done so far is saved.");
+    if let Err(payload) = &outcome {
+        let message = payload.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+        util::diag(&format!("internal error (panic): {}", message));
+        util::emit("error", &format!("An internal error stopped the agent. Everything done so far is saved. Details are in {}.", util::diag_path().display()));
         sess.status = "paused".into();
         sess.save();
         util::emit("state", "paused");

@@ -60,8 +60,11 @@ pub fn cyan(s: &str) -> String {
 
 pub fn random_hex() -> String {
     let mut bytes = [0u8; 16];
-    if let Ok(mut f) = fs::File::open("/dev/urandom") {
-        let _ = std::io::Read::read_exact(&mut f, &mut bytes);
+    if getrandom::getrandom(&mut bytes).is_err() {
+        // Last resort: mix the clock and the process number, so names still differ.
+        let t = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let mixed = t ^ ((std::process::id() as u128) << 64);
+        bytes = mixed.to_le_bytes();
     }
     bytes.iter().map(|b| format!("{:02x}", b)).collect()
 }
@@ -487,4 +490,17 @@ pub fn diag_tail(lines: usize) -> String {
     let text = fs::read_to_string(diag_path()).unwrap_or_default();
     let all: Vec<&str> = text.lines().collect();
     all[all.len().saturating_sub(lines)..].join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn random_names_are_not_all_zeros_and_differ() {
+        let (a, b) = (random_hex(), random_hex());
+        assert_eq!(a.len(), 32);
+        assert_ne!(a, b);
+        assert_ne!(a, "0".repeat(32));
+    }
 }
