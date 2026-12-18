@@ -103,9 +103,8 @@ jobs:
             git add -f shots/first-run.png shots/demo.png shots/dialog.png shots/selftest.png
             git commit -m "Windows screenshots" | Out-Null
             git push -f origin ci-shots
-            if ($LASTEXITCODE -ne 0) { Write-Host "::warning::could not upload the screenshots" }
+            if ($LASTEXITCODE -ne 0) { Write-Host "::warning::could not upload the screenshots"; $global:LASTEXITCODE = 0 }
           }
-          $global:LASTEXITCODE = 0
       - name: Build installer
         shell: pwsh
         run: |

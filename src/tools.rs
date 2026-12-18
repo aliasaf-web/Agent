@@ -793,10 +793,7 @@ fn read_file(ctx: &mut Ctx, input: &Value) -> (String, bool) {
     }
     let cut = bytes.len() as u64 > MAX_READ_BYTES;
     bytes.truncate(MAX_READ_BYTES as usize);
-    let mut text = String::from_utf8_lossy(&bytes).to_string();
-    if cut {
-        text.push_str("\n[The file is larger than 20 MB; only the first 20 MB was read.]");
-    }
+    let text = String::from_utf8_lossy(&bytes).to_string();
     let lines: Vec<&str> = text.lines().collect();
     let start = input["start_line"].as_u64().unwrap_or(1).max(1) as usize;
     let end = input["end_line"].as_u64().map(|e| e as usize).unwrap_or(lines.len()).min(lines.len());
@@ -810,7 +807,10 @@ fn read_file(ctx: &mut Ctx, input: &Value) -> (String, bool) {
         .take(end.saturating_sub(start - 1))
         .map(|(i, l)| format!("{:>6}\t{}\n", i + 1, l))
         .collect();
-    let note = format!("[{} lines in file; showing {}-{}]\n", lines.len(), start, end);
+    let mut note = format!("[{} lines in file; showing {}-{}]\n", lines.len(), start, end);
+    if cut {
+        note.push_str("[The file is larger than 20 MB; only the first 20 MB was read.]\n");
+    }
     (deliver(ctx, &format!("file {}", path.display()), &format!("{}{}", note, numbered), None), false)
 }
 

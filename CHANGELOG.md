@@ -1,3 +1,8 @@
+agent (0.17.4) unstable; urgency=low
+
+  * Reading a file over 20 MB: the "file was cut" note is no longer counted as a line of the file.
+  * Linux builds now also check that the window code compiles.
+
 agent (0.17.3) unstable; urgency=low
 
   * Windows: attached pictures no longer overwrite each other (every picture was getting the same file name).
