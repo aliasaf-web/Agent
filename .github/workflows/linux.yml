@@ -19,6 +19,6 @@ jobs:
           failed=0
           for t in e2e engine_e2e attach_e2e features_e2e extras_e2e delegate_e2e mcp_e2e confine_e2e; do
             echo "== $t"
-            AGENT_BIN="$PWD/target/release/agent" python3 tests/$t.py || failed=1
+            env -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME AGENT_BIN="$PWD/target/release/agent" python3 tests/$t.py || failed=1
           done
           exit $failed
