@@ -1,3 +1,9 @@
+agent (0.17.8) unstable; urgency=low
+
+  * Newer OpenAI models that refuse the old "max_tokens" setting now work: the app retries once with the name they ask for.
+  * More automatic tests for the folder limit and read-only (plan) mode.
+  * The three one-off audit scripts moved to tests/manual with a note on how to run them.
+
 agent (0.17.7) unstable; urgency=low
 
   * A program the AI started in the background can now be stopped even after the app was restarted. The app notes each program with the time it started, so it never stops a different program that later got the same number.

@@ -367,13 +367,24 @@ fn openai_chat(
         body["max_tokens"] = json!(m);
     }
     let url = chat_url(p);
-    let resp = match post(p, &url, &body) {
-        Err(e) if e.kind == Kind::Bad && e.body.contains("stream_options") => {
-            body.as_object_mut().map(|o| o.remove("stream_options"));
-            post(p, &url, &body)?
+    let mut attempt = post(p, &url, &body);
+    for _ in 0..2 {
+        match &attempt {
+            Err(e) if e.kind == Kind::Bad && e.body.contains("stream_options") => {
+                body.as_object_mut().map(|o| o.remove("stream_options"));
+            }
+            Err(e) if e.kind == Kind::Bad && e.body.contains("max_completion_tokens") && body.get("max_tokens").is_some() => {
+                if let Some(o) = body.as_object_mut() {
+                    if let Some(m) = o.remove("max_tokens") {
+                        o.insert("max_completion_tokens".into(), m);
+                    }
+                }
+            }
+            _ => break,
         }
-        other => other?,
-    };
+        attempt = post(p, &url, &body);
+    }
+    let resp = attempt?;
     if !resp.content_type().contains("event-stream") {
         let v: Value = resp
             .into_json()

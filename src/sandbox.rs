@@ -262,3 +262,88 @@ pub fn prompt_note(cfg: &Config) -> String {
     }
     s
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join(format!("sandbox-test-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        canonical(&d)
+    }
+
+    fn cfg(confine: Option<&Path>, plan: bool) -> Config {
+        let mut c = Config::default();
+        c.confine = confine.map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+        c.plan = plan;
+        c
+    }
+
+    #[test]
+    fn canonical_resolves_links_and_missing_tails() {
+        let d = temp("canon");
+        std::fs::create_dir_all(d.join("real")).unwrap();
+        std::os::unix::fs::symlink(d.join("real"), d.join("link")).unwrap();
+        assert_eq!(canonical(&d.join("link").join("new").join("file.txt")), d.join("real").join("new").join("file.txt"));
+        assert_eq!(canonical(&d.join("real").join("..").join("real")), d.join("real"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn nothing_is_limited_when_neither_mode_is_on() {
+        let c = cfg(None, false);
+        assert_eq!(file_check(&c, Path::new("/etc/hostname"), true), None);
+        assert_eq!(file_check(&c, Path::new("/etc/hostname"), false), None);
+        assert!(policy(&c).is_none());
+    }
+
+    #[test]
+    fn plan_mode_refuses_writes_but_allows_reads() {
+        let c = cfg(None, true);
+        assert!(file_check(&c, Path::new("/tmp/anything"), true).is_some());
+        assert_eq!(file_check(&c, Path::new("/etc/hostname"), false), None);
+        let p = policy(&c).unwrap();
+        assert!(p.read_everywhere && p.write.is_empty());
+    }
+
+    #[test]
+    fn confined_mode_limits_changes_to_the_folder_and_tmp() {
+        let d = temp("confined");
+        let c = cfg(Some(&d), false);
+        assert_eq!(file_check(&c, &d.join("a.txt"), true), None);
+        assert_eq!(file_check(&c, &d.join("sub").join("new.txt"), true), None);
+        assert_eq!(file_check(&c, Path::new("/tmp/x"), true), None);
+        assert!(file_check(&c, Path::new("/etc/hosts"), true).is_some());
+        assert!(file_check(&c, &d.join("..").join("escape.txt"), true).is_some());
+        let p = policy(&c).unwrap();
+        assert!(!p.read_everywhere && p.write.contains(&d));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn confined_mode_limits_reading_and_blocks_symlink_escapes() {
+        let d = temp("reading");
+        let outside = temp("outside");
+        std::fs::write(outside.join("secret.txt"), "x").unwrap();
+        std::os::unix::fs::symlink(&outside, d.join("door")).unwrap();
+        let c = cfg(Some(&d), false);
+        assert_eq!(file_check(&c, &d.join("ok.txt"), false), None);
+        assert_eq!(file_check(&c, Path::new("/usr/bin/env"), false), None);
+        assert!(file_check(&c, &outside.join("secret.txt"), false).is_some());
+        assert!(file_check(&c, &d.join("door").join("secret.txt"), false).is_some());
+        assert!(file_check(&c, &d.join("door").join("new.txt"), true).is_some());
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn only_real_project_folders_can_be_confined_to() {
+        assert!(validate_folder("/nonexistent-folder-for-agent-test").is_err());
+        assert!(validate_folder("/").is_err());
+        let d = temp("valid");
+        assert_eq!(validate_folder(&d.to_string_lossy()), Ok(d.clone()));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

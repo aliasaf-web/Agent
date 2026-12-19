@@ -5,7 +5,7 @@ import sys
 import tempfile
 import time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.environ.get("AGENT_BIN", "/tmp/e2e/agent")
 DISPLAY = ":99"
 failures = []

@@ -165,6 +165,8 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/v1/chat/completions":
             if self.headers.get("Authorization") != "Bearer test-key":
                 return js(self, 401, {"error": {"message": "bad key"}})
+            if os.environ.get("MOCK_NEW_OPENAI") and "max_tokens" in req:
+                return js(self, 400, {"error": {"message": "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead."}})
             done = any(m.get("role") == "tool" for m in req["messages"])
             if not MODE["stream"]:
                 msg = {"role": "assistant", "content": "Finished: hello-from-tool"} if done else {

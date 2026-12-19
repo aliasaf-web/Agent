@@ -10,7 +10,7 @@ if [ "$(id -u)" = "0" ]; then
   exit 1
 fi
 failed=0
-for t in e2e engine_e2e attach_e2e features_e2e extras_e2e delegate_e2e mcp_e2e confine_e2e background_e2e; do
+for t in e2e engine_e2e attach_e2e features_e2e extras_e2e delegate_e2e mcp_e2e confine_e2e background_e2e openai_tokens_e2e; do
   echo "== $t"
   python3 tests/$t.py || failed=1
 done
