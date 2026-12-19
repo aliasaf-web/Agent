@@ -34,6 +34,7 @@ pub fn expand(path: &str) -> PathBuf {
 }
 
 /// The name of an attached text file when this part is one.
+#[cfg(feature = "gtk-ui")]
 pub fn text_name(text: &str) -> Option<String> {
     let rest = text.strip_prefix(TEXT_PREFIX)?;
     Some(rest.lines().next()?.trim_end_matches(']').to_string())
@@ -134,6 +135,7 @@ mod tests {
         assert!(image_type(b"just text").is_none());
     }
 
+    #[cfg(feature = "gtk-ui")]
     #[test]
     fn attached_text_name_is_recovered() {
         assert_eq!(text_name("[Attached file: notes.txt]\nhello\n[End of notes.txt]").as_deref(), Some("notes.txt"));

@@ -1,3 +1,7 @@
+agent (0.17.6) unstable; urgency=low
+
+  * Internal clean-up: removed leftover code that nothing uses any more. No change in behaviour.
+
 agent (0.17.5) unstable; urgency=low
 
   * Linux: command outputs, the journal, the history and copied attachments are now readable only by you, like the session file.

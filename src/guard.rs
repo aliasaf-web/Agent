@@ -452,7 +452,6 @@ pub struct Url {
     pub host: String,
     pub userinfo: bool,
     pub path: String,
-    pub query: String,
 }
 
 pub fn parse_url(u: &str) -> Option<Url> {
@@ -468,15 +467,14 @@ pub fn parse_url(u: &str) -> Option<Url> {
     } else {
         hostport.split(':').next().unwrap_or("").to_string()
     };
-    let (before_fragment, fragment) = tail.split_once('#').unwrap_or((tail, ""));
-    let (path, query) = before_fragment.split_once('?').unwrap_or((before_fragment, ""));
+    let before_fragment = tail.split('#').next().unwrap_or("");
+    let path = before_fragment.split('?').next().unwrap_or("");
     Some(Url {
         scheme: scheme.to_ascii_lowercase(),
         authority: authority.to_string(),
         host: host.to_ascii_lowercase(),
         userinfo,
         path: path.to_string(),
-        query: format!("{}{}", query, fragment),
     })
 }
 
