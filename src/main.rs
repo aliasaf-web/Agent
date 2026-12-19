@@ -108,6 +108,17 @@ fn main() {
         usage();
         return;
     }
+    const KNOWN: [&str; 9] = ["--gui", "--setup", "--attach", "--check", "--import", "--engine", "--version", "--help", "--askpass"];
+    if let Some(bad) = args.iter().find(|a| a.starts_with("--") && !KNOWN.contains(&a.as_str())) {
+        eprintln!("Unknown option {}. Run agent --help to see the options.", bad);
+        std::process::exit(2);
+    }
+    if let Some(i) = args.iter().position(|a| a == "--attach") {
+        if args.get(i + 1).map(|a| a.starts_with("--")).unwrap_or(true) {
+            eprintln!("--attach needs a file, for example: agent --attach picture.png");
+            std::process::exit(2);
+        }
+    }
     #[cfg(unix)]
     if unsafe { libc::geteuid() } == 0 {
         eprintln!("agent will not run as root. Start it as your normal user; it asks for privileges only when a task needs them.");

@@ -59,7 +59,9 @@ fn one(sess: &Session, cfg: &Config, raw: &str) -> Result<Vec<Part>, String> {
         let dir = sess.dir().join("attachments");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let file = dir.join(format!("{}.{}", util::random_hex(), ext));
-        std::fs::write(&file, &bytes).map_err(|e| e.to_string())?;
+        util::create_private(&file)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, &bytes))
+            .map_err(|e| e.to_string())?;
         return Ok(vec![Part::Image { name, media_type: media.into(), file: file.to_string_lossy().to_string() }]);
     }
     let text = match String::from_utf8(bytes) {

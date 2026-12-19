@@ -4,7 +4,7 @@ A general-purpose AI agent for the terminal. It works with any service that spea
 
 ## Install on Debian 13 (step by step)
 
-1. Download the `.deb` file (its name looks like `agent_VERSION_amd64.deb`) to your Downloads folder.
+1. Download the `.deb` file from the [Releases page](https://github.com/aliasaf-web/Agent/releases) (its name looks like `agent_VERSION_amd64.deb`) to your Downloads folder.
 2. Open the **Terminal** program.
 3. Type this and press Enter (it asks for your password; nothing shows while you type it):
 

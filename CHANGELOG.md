@@ -1,3 +1,10 @@
+agent (0.17.5) unstable; urgency=low
+
+  * Linux: command outputs, the journal, the history and copied attachments are now readable only by you, like the session file.
+  * Linux: the password prompt is only available to commands that use sudo, doas, pkexec or su, not to every command the AI runs.
+  * A mistyped option such as --chek, or --attach without a file, now gives a clear message instead of being ignored.
+  * README: the Linux install steps now link to the downloads page.
+
 agent (0.17.4) unstable; urgency=low
 
   * Reading a file over 20 MB: the "file was cut" note is no longer counted as a line of the file.

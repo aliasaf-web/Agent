@@ -167,6 +167,11 @@ pub fn parse(cmd: &str) -> Vec<Simple> {
     p.out
 }
 
+pub fn wants_privilege(cmd: &str) -> bool {
+    cmd.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        .any(|w| matches!(w, "sudo" | "doas" | "pkexec" | "su"))
+}
+
 struct Resolved<'a> {
     name: String,
     args: &'a [String],
@@ -529,6 +534,16 @@ pub fn url_risk(u: &str) -> Option<&'static str> {
 
 #[cfg(all(test, unix))]
 mod tests {
+    #[test]
+    fn password_prompt_only_for_privileged_commands() {
+        assert!(super::wants_privilege("sudo apt install foo"));
+        assert!(super::wants_privilege("cd /tmp && sudo -n true"));
+        assert!(super::wants_privilege("bash -c \"su -c id\""));
+        assert!(!super::wants_privilege("ls -la"));
+        assert!(!super::wants_privilege("curl https://example.com/pseudo"));
+        assert!(!super::wants_privilege("echo result"));
+    }
+
     use super::*;
 
     fn risky(c: &str) -> bool {

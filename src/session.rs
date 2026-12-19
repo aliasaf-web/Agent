@@ -137,7 +137,7 @@ impl Session {
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        if let Ok(mut f) = util::append_private(&path) {
             let _ = writeln!(f, "{}", entry);
             let _ = f.sync_data();
         }

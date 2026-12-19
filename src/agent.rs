@@ -126,7 +126,7 @@ fn compact(sess: &mut Session, p: &Provider, max_out: Option<u64>) -> bool {
         return false;
     }
     let history = sess.dir().join("history.jsonl");
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&history) {
+    if let Ok(mut f) = util::append_private(&history) {
         for m in &sess.messages[..split] {
             let _ = writeln!(f, "{}", serde_json::to_string(m).unwrap_or_default());
         }

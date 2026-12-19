@@ -147,6 +147,21 @@ pub fn config_dir() -> PathBuf {
     app_data("APPDATA", "AppData\\Roaming").join("agent")
 }
 
+pub fn private_options() -> fs::OpenOptions {
+    let mut opts = fs::OpenOptions::new();
+    #[cfg(unix)]
+    opts.mode(0o600);
+    opts
+}
+
+pub fn create_private(path: &Path) -> std::io::Result<fs::File> {
+    private_options().write(true).create(true).truncate(true).open(path)
+}
+
+pub fn append_private(path: &Path) -> std::io::Result<fs::File> {
+    private_options().create(true).append(true).open(path)
+}
+
 pub fn atomic_write(path: &Path, data: &[u8], private: bool) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -494,6 +509,21 @@ pub fn diag_tail(lines: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn private_files_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("agent-private-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a"), dir.join("b"));
+        drop(super::create_private(&a).unwrap());
+        drop(super::append_private(&b).unwrap());
+        for f in [&a, &b] {
+            assert_eq!(std::fs::metadata(f).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     use super::*;
 
     #[test]

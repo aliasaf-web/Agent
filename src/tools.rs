@@ -407,7 +407,9 @@ fn save_output(ctx: &mut Ctx, text: &str) -> u64 {
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let _ = fs::write(path, text);
+    if let Ok(mut f) = util::create_private(&path) {
+        let _ = f.write_all(text.as_bytes());
+    }
     id
 }
 
@@ -585,8 +587,10 @@ fn run_command(ctx: &mut Ctx, input: &Value) -> (String, bool) {
             .creation_flags(CREATE_NO_WINDOW);
     }
     c.current_dir(&wd).stdin(Stdio::null());
-    for (k, v) in askpass::env() {
-        c.env(k, v);
+    if guard::wants_privilege(cmd) {
+        for (k, v) in askpass::env() {
+            c.env(k, v);
+        }
     }
     #[cfg(unix)]
     {
@@ -608,7 +612,7 @@ fn run_command(ctx: &mut Ctx, input: &Value) -> (String, bool) {
     askpass::set_current(cmd);
 
     if input["background"].as_bool().unwrap_or(false) {
-        let file = match File::create(&out_path) {
+        let file = match util::create_private(&out_path) {
             Ok(f) => f,
             Err(e) => return (format!("Could not create the output file: {}", e), true),
         };
@@ -653,7 +657,7 @@ fn run_command(ctx: &mut Ctx, input: &Value) -> (String, bool) {
         pump(e, tx.clone());
     }
     drop(tx);
-    let mut file = match File::create(&out_path) {
+    let mut file = match util::create_private(&out_path) {
         Ok(f) => f,
         Err(e) => {
             kill_group(pid);
