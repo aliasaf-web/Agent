@@ -1,3 +1,7 @@
+agent (0.17.7) unstable; urgency=low
+
+  * A program the AI started in the background can now be stopped even after the app was restarted. The app notes each program with the time it started, so it never stops a different program that later got the same number.
+
 agent (0.17.6) unstable; urgency=low
 
   * Internal clean-up: removed leftover code that nothing uses any more. No change in behaviour.

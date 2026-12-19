@@ -15,13 +15,10 @@ use std::os::windows::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// The most a file or web page read puts into memory at once.
 const MAX_READ_BYTES: u64 = 20 * 1024 * 1024;
-
-static BACKGROUND: Mutex<Vec<i32>> = Mutex::new(Vec::new());
 
 const HEAD_BYTES: usize = 20_000;
 const TAIL_BYTES: usize = 20_000;
@@ -199,7 +196,7 @@ fn execute_inner(ctx: &mut Ctx, name: &str, input: &Value) -> (String, bool) {
     match name {
         "run_command" => run_command(ctx, input),
         "read_output" => read_output(ctx, input),
-        "stop_process" => stop_process(input),
+        "stop_process" => stop_process(ctx, input),
         "read_file" => read_file(ctx, input),
         "write_file" => write_file(ctx, input),
         "edit_file" => edit_file(ctx, input),
@@ -624,9 +621,7 @@ fn run_command(ctx: &mut Ctx, input: &Value) -> (String, bool) {
         return match c.spawn() {
             Ok(mut child) => {
                 let pid = child.id() as i32;
-                if let Ok(mut list) = BACKGROUND.lock() {
-                    list.push(pid);
-                }
+                remember_background(ctx.session, pid);
                 std::thread::spawn(move || {
                     let _ = child.wait();
                 });
@@ -769,14 +764,67 @@ fn read_output(ctx: &mut Ctx, input: &Value) -> (String, bool) {
     )
 }
 
-fn stop_process(input: &Value) -> (String, bool) {
+#[cfg(target_os = "linux")]
+fn process_identity(pid: i32) -> Option<u64> {
+    let stat = fs::read_to_string(format!("/proc/{}/stat", pid)).ok()?;
+    let after_name = &stat[stat.rfind(')')? + 1..];
+    after_name.split_whitespace().nth(19)?.parse().ok()
+}
+
+#[cfg(windows)]
+fn process_identity(pid: i32) -> Option<u64> {
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32);
+        if handle.is_null() {
+            return None;
+        }
+        let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+        let ok = GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user);
+        CloseHandle(handle);
+        (ok != 0).then(|| ((created.dwHighDateTime as u64) << 32) | created.dwLowDateTime as u64)
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn process_identity(_pid: i32) -> Option<u64> {
+    None
+}
+
+fn background_list(session: &Session) -> PathBuf {
+    session.dir().join("background.txt")
+}
+
+/// Writes the process down with the time it started, so it can still be stopped after a restart
+/// without ever stopping a different program that later got the same number.
+fn remember_background(session: &Session, pid: i32) {
+    let Some(identity) = process_identity(pid) else { return };
+    if let Ok(mut f) = util::append_private(&background_list(session)) {
+        let _ = writeln!(f, "{} {}", pid, identity);
+    }
+}
+
+fn stop_process(ctx: &mut Ctx, input: &Value) -> (String, bool) {
     let Some(pid) = input["pid"].as_i64() else {
         return ("Missing required argument: pid.".into(), true);
     };
     let pid = pid as i32;
-    let known = BACKGROUND.lock().map(|l| l.contains(&pid)).unwrap_or(false);
-    if !known {
+    let remembered = fs::read_to_string(background_list(ctx.session)).unwrap_or_default();
+    let started = remembered.lines().rev().find_map(|l| {
+        let (p, id) = l.split_once(' ')?;
+        (p.parse::<i32>().ok()? == pid).then(|| id.parse::<u64>().ok()).flatten()
+    });
+    let Some(started) = started else {
         return (format!("pid {} was not started by this app, so it is not stopped.", pid), true);
+    };
+    match process_identity(pid) {
+        None => return (format!("pid {} has already finished.", pid), false),
+        Some(now) if now != started => {
+            return (format!("pid {} now belongs to a different program, so it is not stopped. The one the app started has already finished.", pid), false)
+        }
+        Some(_) => {}
     }
     kill_group(pid);
     (format!("Sent stop signals to process group {}.", pid), false)
@@ -1131,6 +1179,15 @@ pub fn memory_remove(id: &str) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn a_process_has_a_stable_start_identity() {
+        let me = std::process::id() as i32;
+        let first = process_identity(me).expect("own process");
+        assert_eq!(Some(first), process_identity(me));
+        assert_eq!(process_identity(i32::MAX), None);
+    }
 
     #[cfg(unix)]
     #[test]
