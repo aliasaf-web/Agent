@@ -1,3 +1,7 @@
+agent (0.18.0) unstable; urgency=low
+
+  * A Debian package (agent_amd64.deb) is now built and tested on every release, next to the Windows installer, on one release page.
+
 agent (0.17.8) unstable; urgency=low
 
   * Newer OpenAI models that refuse the old "max_tokens" setting now work: the app retries once with the name they ask for.

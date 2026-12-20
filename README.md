@@ -4,11 +4,11 @@ A general-purpose AI agent for the terminal. It works with any service that spea
 
 ## Install on Debian 13 (step by step)
 
-1. Download the `.deb` file from the [Releases page](https://github.com/aliasaf-web/Agent/releases) (its name looks like `agent_VERSION_amd64.deb`) to your Downloads folder.
+1. Download [agent_amd64.deb](https://github.com/aliasaf-web/Agent/releases/download/latest/agent_amd64.deb) to your Downloads folder.
 2. Open the **Terminal** program.
 3. Type this and press Enter (it asks for your password; nothing shows while you type it):
 
-       sudo apt install ~/Downloads/agent_*_amd64.deb
+       sudo apt install ~/Downloads/agent_amd64.deb
 
 4. Open **Agent** from your applications menu. A window opens. (If you prefer the terminal, type `agent` instead.)
 5. The first time, the window asks you to connect a service: its kind, web address, your key, and the model. Your key is saved in a file only you can read.
@@ -92,7 +92,7 @@ Run `agent --check` first. TROUBLESHOOTING.md (installed with the app in /usr/sh
 
 ## Windows
 
-Download Agent-Setup.exe from the Releases page of https://github.com/aliasaf-web/Agent, run it, and follow the steps. It installs for your account only and needs no administrator rights. Open Agent from the Start menu, then connect an AI service in Settings (service, API key, model).
+Download [Agent-Setup.exe](https://github.com/aliasaf-web/Agent/releases/download/latest/Agent-Setup.exe), run it, and follow the steps. It installs for your account only and needs no administrator rights. Open Agent from the Start menu, then connect an AI service in Settings (service, API key, model).
 
 What differs from the Linux version:
 - Commands run through Windows PowerShell. The app never deletes or overwrites the Windows folder, Program Files, other users' folders, a drive root or your whole home folder, and asks before other risky actions.

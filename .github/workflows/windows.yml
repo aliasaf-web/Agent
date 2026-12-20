@@ -128,7 +128,6 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: windows-preview-build
-          name: Agent for Windows ${{ env.AGENT_VERSION }} (preview of the new interface)
-          prerelease: true
+          tag_name: latest
+          name: Agent ${{ env.AGENT_VERSION }}
           files: out/Agent-Setup.exe

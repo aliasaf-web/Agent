@@ -1,0 +1,54 @@
+name: Linux package
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: deb-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  deb:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - name: Tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential pkg-config libgtk-4-dev curl ca-certificates git dpkg-dev xvfb xauth
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          . "$HOME/.cargo/env"
+          cargo build --release
+          sh linux/build-deb.sh
+          dpkg-deb --info agent_amd64.deb
+          dpkg-deb --contents agent_amd64.deb
+      - name: Install, start and remove it
+        run: |
+          apt-get install -y ./agent_amd64.deb
+          agent --version
+          test -x /usr/lib/agent/askpass
+          test -f /usr/share/applications/agent.desktop
+          useradd -m tester
+          su tester -c "agent --check" || true
+          rc=0
+          su tester -c "xvfb-run -a timeout 10 agent --gui" || rc=$?
+          echo "window exit code $rc"
+          [ "$rc" = 124 ] || { echo "the window did not stay open"; exit 1; }
+          apt-get remove -y agent
+          test ! -e /usr/bin/agent
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-deb
+          path: agent_amd64.deb
+      - name: Version
+        run: echo "AGENT_VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_ENV"
+      - name: Publish the package
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Agent ${{ env.AGENT_VERSION }}
+          files: agent_amd64.deb
