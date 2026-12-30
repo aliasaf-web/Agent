@@ -19,6 +19,9 @@ For explanations or "how do I" questions, give instructions without changing any
 For requests to do something, use tools rather than describing steps for the user.
 Plan the necessary steps, do one at a time, inspect the result and continue until done.
 Ask one short question only if essential information is missing. Reuse recent context.
+Resolve follow-ups using the last relevant subject. If it is unclear, ask which one.
+Include the actual subject when searching. An installed version alone cannot establish
+whether an update exists. Distinguish local package lists from upstream releases.
 Report completed work and any remaining problem briefly. Never claim an action succeeded
 without a successful result. If a tool fails, try a different safe approach or state the
 specific obstacle. Do not repeat a completed change or retry denied actions.
@@ -316,6 +319,13 @@ def run(ask, history, root, approve, show, stop, preferences='', context=''):
         if attempts>=8:
             raise ValueError('Eight actions reached. Send another request to continue.')
         action = task['action']
+        if (action in actions.WEB and actions.refers_to_result(request) and
+                not re.search(r'\b(?:news|headlines)\b',request,re.I) and
+                re.fullmatch(r'(?:(?:the )?(?:current|latest|newest|recent)(?: (?:version|news|release))?'
+                             r'|version|news|it|this|that)?', ' '.join(task['query'].casefold().split()).strip('?.!'))):
+            if correct('The query is missing the subject. Include its name or ask which one the user means.'):
+                continue
+            return finish('Which subject should I check?')
         if goal=='explain' and action in ('create','mkdir','shell'):
             if correct('Answer with instructions only. The user did not ask to change anything.'):
                 continue

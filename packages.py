@@ -4,6 +4,8 @@ import re
 import subprocess
 
 APT = '/usr/bin/apt-get'
+CACHE = '/usr/bin/apt-cache'
+COMPARE = '/usr/bin/dpkg'
 PKEXEC = '/usr/bin/pkexec'
 DPKG = '/usr/bin/dpkg-query'
 PACKAGE = re.compile(r'[a-z0-9][a-z0-9+.-]*[a-z0-9]')
@@ -21,15 +23,50 @@ def checked(name):
     return name
 
 
+def version_question(prompt):
+    """Recognise a question that needs the previous subject, never a new action."""
+    text = ' '.join(prompt.casefold().replace('’',"'").split()).rstrip('?! .')
+    text = re.sub('^'+PREFIX, '', text).removesuffix(' please')
+    text = re.sub(r'^(?:and |so |tell me |check )+', '', text)
+    text = text.replace('up-to-date','up to date').replace('most recent','latest')
+    if re.fullmatch(
+            r"(?:is (?:it|this|that)(?: version)? |do i have |am i (?:using|on) |"
+            r"what(?:'s| is) |which is |its )?(?:the )?"
+            r"(?:latest|newest|up to date|current)(?: (?:available )?version| one)?"
+            r"|(?:are there|is there|for) (?:an? |any )?updates?(?: available)?(?: for it)?"
+            r"|does it (?:have|need) an update",text):
+        return 'latest'
+    if re.fullmatch(
+            r"(?:(?:what|which)(?:'s| is)? )?(?:the |its |my )?(?:installed |current )?version(?: number)?"
+            r"(?: is (?:it|this|that|installed)| do i have(?: installed)?| am i (?:on|using|running))?"+SUFFIX,text):
+        return 'installed'
+    return None
+
+
 def parse_request(prompt, previous=None):
     """Only complete user requests can enter the local installer."""
-    text = ' '.join(prompt.casefold().split()).rstrip('?!')
+    text = ' '.join(prompt.casefold().replace('’',"'").split()).rstrip('?!')
     text = re.sub('^'+PREFIX,'',text)
     if text in ('/install','install','install a package','install a browser','install a program'):
         return dict(action='clarify')
     if text.startswith('/install '):
         return dict(action='install',package=checked(text[9:].strip()))
     text = text.removesuffix('.')
+    if previous:
+        followup = version_question(text)
+        if followup:
+            return dict(action=followup,package=checked(previous))
+    # Explicit subjects take precedence. Leave general questions about other
+    # software (e.g. the latest Debian release) to the normal chat/web route.
+    for name in set(ALIASES) | set(ALIASES.values()) | ({previous} if previous else set()):
+        if name not in text:
+            continue
+        subject = re.escape(name)
+        if re.fullmatch(r"(?:what|which)(?:'s| is)? (?:the )?(?:installed )?version of "+
+                        subject+r"(?: is installed| do i have)?|"+subject+r" version",text):
+            return dict(action='installed',package=checked(ALIASES.get(name,name)))
+        if re.fullmatch(r"is "+subject+r" (?:up[ -]to[ -]date|current|the latest(?: version)?)",text):
+            return dict(action='latest',package=checked(ALIASES.get(name,name)))
     rules = [('instructions',HOW+r'(?:the )?(.+?)'+SUFFIX),
              ('installed',r'(?:check (?:whether|if) |is )(.+?)(?: is)?(?: already)? installed'+SUFFIX),
              ('install',r'install (?:the )?(?:package )?(.+?)'+SUFFIX)]
@@ -47,6 +84,18 @@ def parse_request(prompt, previous=None):
             return None
         return dict(action=action,package=checked(name))
     return None
+
+
+def restored_package(log):
+    """Rebuild the local topic from user requests only, including older snapshots."""
+    previous = None
+    for title,text in log:
+        if title=='You':
+            try:
+                previous = (parse_request(text,previous) or {}).get('package')
+            except ValueError:
+                previous = None
+    return previous
 
 
 def instructions(package):
@@ -77,6 +126,35 @@ def version(package):
     if status.endswith((' ok config-files',' ok not-installed')):
         return None
     raise ValueError(f'{package} is in an incomplete state ({status}). Check the package manager.')
+
+
+def status(package, latest=False):
+    """Compare against the configured APT candidate without updating or installing."""
+    current = version(package)
+    if not current:
+        return f'{package} is not installed.'
+    installed = f'{package} {current} is installed.'
+    if not latest:
+        return installed
+    unknown = installed+' I couldn’t verify updates from your local APT lists.'
+    try:
+        code,out = command([CACHE,'policy',package])
+        candidates = re.findall(r'^\s*Candidate: ([0-9][a-zA-Z0-9.+:~_-]*)\s*$',out,re.M)
+        # An installed package also appears as its own candidate when the
+        # repository lists are missing. Require a repository entry as well.
+        if code or len(candidates)!=1 or not re.search(r'^\s*-?\d+\s+.+ Packages\s*$',out,re.M):
+            return unknown
+        candidate = candidates[0]
+        if current!=candidate:
+            code,_ = command([COMPARE,'--compare-versions',current,'lt',candidate])
+            if code==0:
+                return installed+f' Your local APT lists offer an update to {candidate}.'
+            if code!=1:
+                return unknown
+            return installed+f' The local APT candidate ({candidate}) is no newer.'
+        return installed+' Your local APT lists show no newer version for this package.'
+    except (OSError,subprocess.TimeoutExpired):
+        return unknown
 
 
 @dataclass(frozen=True)

@@ -2,6 +2,7 @@
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 sys.path.insert(0,'/usr/share/aliasaf-agent')
 import app
 
@@ -12,6 +13,7 @@ with tempfile.TemporaryDirectory() as tmp:
     agent.register(None)
     agent.activate()
     assert agent.win.get_visible()
+    assert not agent.copy_chat.get_sensitive()
     assert not agent.status.get_visible()
     assert isinstance(agent.entry.editor, app.Gtk.TextView)
     agent.entry.set_text('one\ntwo\nthree\nfour')
@@ -55,8 +57,45 @@ with tempfile.TemporaryDirectory() as tmp:
     agent.send()
     assert 'sudo apt install chromium' in agent.transcript[-1][1]
     assert agent.last_package=='chromium'
+    assert agent.copy_chat.get_sensitive()
+    agent.copy_chat.emit('clicked')
+    copied = []
+    def read_copy(clipboard,result):
+        copied.append(clipboard.read_text_finish(result))
+    agent.win.get_clipboard().read_text_async(None,read_copy)
+    while not copied:
+        context.iteration(True)
+    assert copied == [app.fmt.transcript_text(agent.transcript)]
+    assert copied[0].startswith('You\nShow files') and 'sudo apt install chromium' in copied[0]
+    agent.save_chat()
     agent.clear()
     assert agent.last_package is None
+    assert not agent.copy_chat.get_sensitive()
+    agent.restore_chat(next(app.storage.items('chats'))[2])
+    assert agent.last_package=='chromium'
+    assert agent.copy_chat.get_sensitive()
+    # Replay the reported exchange without touching the machine's packages.
+    with patch.object(app.packages,'command') as command, patch.object(app.pv,'chat') as model:
+        present = (0,'install ok installed\t123.0-1')
+        command.side_effect = [present,present,present,
+            (0,'  Candidate: 123.0-1\n        500 https://example.org trixie/main amd64 Packages')]
+        for prompt in ('install chromium','what version?','is it the latest'):
+            approved = False
+            agent.entry.set_text(prompt)
+            agent.send()
+            while agent.job:
+                context.iteration(True)
+                dialog = agent.win.get_visible_dialog()
+                if dialog and not approved:
+                    approved = True
+                    assert dialog.get_heading() in ('Check installation?','Check for a package update?')
+                    dialog.emit('response','allow')
+                    dialog.force_close()
+            assert agent.transcript[-1][0]=='Package'
+            assert 'chromium 123.0-1' in agent.transcript[-1][1]
+        assert 'local APT lists' in agent.transcript[-1][1]
+        model.assert_not_called()
+    agent.clear()
     agent.policy['local'] = True
     downloads = Path(tmp)/'Downloads'
     downloads.mkdir()

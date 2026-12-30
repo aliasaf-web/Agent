@@ -4,6 +4,11 @@ import re
 from urllib.parse import urlsplit
 
 
+def transcript_text(log):
+    """Keep every displayed turn, including original code, tool output and URLs."""
+    return '\n\n'.join(f'{title}\n{text}' for title,text in log).replace('\x00','�')
+
+
 def blocks(text):
     """Split replies into paragraphs, headings, lists and fenced code."""
     pending = []

@@ -62,14 +62,16 @@ def flat(icon, title, callback):
     return b
 
 
+def copy_text(button,text):
+    button.get_clipboard().set(text)
+    button.set_icon_name('object-select-symbolic')
+    GLib.timeout_add(1400,button.set_icon_name,'edit-copy-symbolic')
+
+
 def copy_button(text, what='message'):
     b = Gtk.Button(icon_name='edit-copy-symbolic',tooltip_text='Copy '+what,
                    css_classes=['flat','agent-copy'],halign=START)
-    def copy(button):
-        button.get_clipboard().set(text)
-        button.set_icon_name('object-select-symbolic')
-        GLib.timeout_add(1400,button.set_icon_name,'edit-copy-symbolic')
-    b.connect('clicked',copy)
+    b.connect('clicked',copy_text,text)
     return b
 
 

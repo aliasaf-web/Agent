@@ -4,16 +4,23 @@ A GTK4 and Libadwaita desktop assistant. Choose a hosted provider or run a local
 
 ## Install
 
-Download [aliasaf-agent_0.5.0_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_0.5.0_all.deb) and run these commands from the download folder.
+Download [aliasaf-agent_0.5.1_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_0.5.1_all.deb) and run these commands from the download folder.
 
 ```sh
-sudo apt install ./aliasaf-agent_0.5.0_all.deb
+sudo apt install ./aliasaf-agent_0.5.1_all.deb
 aliasaf-agent
 ```
 
 You can also open **Agent** from the applications menu.
 
-## Changes in 0.5.0
+## Changes in 0.5.1
+
+- Use **Copy whole chat** beside **New chat** in the top bar, or press **Ctrl+Shift+C**. This copies all messages, including tool results, code and source URLs. Review the text for private information before sharing. The individual copy buttons still work.
+- Ask **Install Chromium**, then **What version?** and **Is it the latest?** Agent keeps the package name locally, including when you reopen a saved chat. Other packages work too. Changing the subject or starting a new chat clears the package name.
+- Version checks use Debian’s installed package database. Update checks compare with the candidate in your local APT lists. These lists can be stale. Agent does not refresh them, check the upstream release or install updates during this check.
+- When a model proposes a vague follow-up search such as “current” or “latest”, Agent asks it for a specific subject before searching. Explicit searches and news requests still show linked results.
+
+## Package installation and replies
 
 The chat shows plain text and the words after bold text, links and inline code. Replies default to a short answer. In **Tools and approvals**, use **Reply preferences** and the apply button to save optional instructions such as a preferred language. The text is stored locally and included in model requests. Keep secrets out of it.
 
@@ -52,7 +59,7 @@ On upgrade from 0.3.0, the previous URL, model and saved profiles are imported. 
 * Choose a local folder, preferably an empty test folder. Try **Create a file called hello.txt containing Hello Debian, then read it back**. Review each proposed action. Cancel ends the task.
 * A new conversation or a folder change clears chat history. Each request permits up to eight actions. Models must follow the JSON instructions to take actions. Some models may just reply with text.
 
-## Chat interface in 0.5.0
+## Chat interface in 0.5.1
 
 - The rectangular writing box expands as you type. Press **Enter** to send and **Shift+Enter** to insert a line break. Long drafts scroll inside the box. The send button becomes Stop during a request.
 - Choose a model inside the writing box or open Provider Settings from there.
@@ -94,7 +101,7 @@ For model-backed tasks, prompts, recent model conversation and approved action r
 ```sh
 python3 -m unittest -v
 sh build.sh
-sudo apt install ./aliasaf-agent_0.5.0_all.deb
+sudo apt install ./aliasaf-agent_0.5.1_all.deb
 ```
 
 To smoke test the installed app with a simulated provider, install xvfb, xauth and dbus-x11 and run `GTK_A11Y=none timeout 30s xvfb-run -a dbus-run-session -- python3 smoke.py`. Remove the app with `sudo apt remove aliasaf-agent`. Settings remain in `~/.config/aliasaf-agent/` by default.

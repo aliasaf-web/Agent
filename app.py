@@ -18,7 +18,7 @@ import providers as pv
 import provider_ui
 import presentation as fmt
 import interface as ui
-from interface import label, padded
+from interface import Gdk, label, padded
 
 CONFIG = Path(os.getenv('XDG_CONFIG_HOME') or Path.home()/'.config')/'aliasaf-agent'/'settings.json'
 
@@ -69,6 +69,14 @@ class Agent(Adw.Application):
         self.new_button = Gtk.Button(icon_name='document-new-symbolic',tooltip_text='New chat')
         self.new_button.connect('clicked',self.clear)
         bar.pack_start(self.new_button)
+        self.copy_chat = Gtk.Button(icon_name='edit-copy-symbolic',
+                                    tooltip_text='Copy whole chat (Ctrl+Shift+C)')
+        self.copy_chat.connect('clicked',lambda button:ui.copy_text(button,fmt.transcript_text(self.transcript)))
+        bar.pack_start(self.copy_chat)
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect('key-pressed',self.chat_shortcut)
+        self.win.add_controller(keys)
         self.folder = Gtk.Button(css_classes=['flat'])
         self.folder.set_child(Adw.ButtonContent(icon_name='folder-open-symbolic',can_shrink=True))
         self.folder.connect('clicked',self.choose)
@@ -98,6 +106,15 @@ class Agent(Adw.Application):
         self.clear()
         self.win.present()
         self.entry.editor.grab_focus()
+
+    def chat_shortcut(self,controller,keyval,keycode,state):
+        modifiers = state & Gtk.accelerator_get_default_mod_mask()
+        if (Gdk.keyval_to_lower(keyval)==Gdk.KEY_c and
+                modifiers==(Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK) and
+                self.transcript and not self.win.get_visible_dialog()):
+            self.copy_chat.emit('clicked')
+            return True
+        return False
 
     def folder_title(self):
         self.folder.get_child().set_label(self.root.name or '/')
@@ -154,6 +171,7 @@ class Agent(Adw.Application):
         self.clear()
         for title,text in data['log']:
             self.add(title,text)
+        self.last_package = packages.restored_package(self.transcript)
         self.previous = data['provider']
         self.history = list(data['history'])
         self.status.set_label('Chat opened. Check the workspace before continuing.')
@@ -286,6 +304,7 @@ class Agent(Adw.Application):
 
     def clear(self,*_):
         self.transcript = []
+        self.copy_chat.set_sensitive(False)
         self.last_direct = ''
         self.last_package = None
         self.policy = dict(local=False,web=False,shell=True)
@@ -317,6 +336,7 @@ class Agent(Adw.Application):
 
     def add(self,title,text):
         self.transcript.append([title,text])
+        self.copy_chat.set_sensitive(True)
         self.welcome.set_visible(False)
         block = ui.message(title,text)
         self.log.append(padded(block,6))
@@ -347,7 +367,7 @@ class Agent(Adw.Application):
         names = dict(list='Listing files…',read='Reading file…',find='Finding files…',
                      info='Checking file details…',mkdir='Creating folder…',create='Creating file…',
                      install='Waiting for Debian to install and verify the package…',
-                     installed='Checking package status…',context='Thinking…',
+                     installed='Checking package status…',latest='Checking local APT lists…',context='Thinking…',
                      shell='Running command…',news='Fetching headlines…',search='Searching the web…')
         self.status.set_label(names.get(action,'Working…'))
 
@@ -371,6 +391,9 @@ class Agent(Adw.Application):
                       'Use only the system dialog for your password. The installation stays local.')
         elif action=='installed':
             notice = 'Check Debian package status locally. No data goes to the model.'
+        elif action=='latest':
+            notice = ('Compare the installed version with your local APT lists. '
+                      'Nothing will be installed or sent to the model.')
         elif action=='context':
             notice = 'Share this previous result with '+str(urlsplit(base).hostname)+' for this follow-up?'
         elif action == 'search':
@@ -380,12 +403,12 @@ class Agent(Adw.Application):
         names = dict(list='List folder',read='Read file',find='Find files',info='Show details',
                      mkdir='Create folder',create='Create file',shell='Run command',
                      install='Install '+task.get('package',''),installed='Check installation',
-                     context='Share previous result',
+                     latest='Check for a package update',context='Share previous result',
                      news='Get headlines',search='Search the web')
         dialog = Adw.AlertDialog.new(names[action]+'?',notice)
         if action in ('context','install'):
             preview = task['preview']
-        elif action=='installed':
+        elif action in ('installed','latest'):
             preview = task['package']
         elif action in actions.WEB:
             preview = task['query'] or 'Top headlines'
@@ -432,6 +455,8 @@ class Agent(Adw.Application):
         base = ''
         try:
             task = actions.direct(prompt,self.last_package)
+            if not task and not self.history and not self.last_direct and packages.version_question(prompt):
+                task = dict(action='clarify_version')
             if task:
                 task,root = actions.target(task,self.root,self.places)
                 if 'path' in task:
@@ -456,10 +481,14 @@ class Agent(Adw.Application):
         self.entry.set_text('')
         self.add('You',prompt)
         self.last_package = task.get('package') if task else None
-        if task and task['action'] in ('instructions','clarify'):
+        if task and task['action'] in ('instructions','clarify','clarify_version'):
             self.last_direct = ''
-            self.add('Agent',packages.instructions(task['package']) if task['action']=='instructions'
-                     else 'Which Debian package do you mean? For example, “install chromium”.')
+            if task['action']=='instructions':
+                self.add('Agent',packages.instructions(task['package']))
+            elif task['action']=='clarify_version':
+                self.add('Agent','Which app or package do you mean?')
+            else:
+                self.add('Agent','Which Debian package do you mean? For example, “install chromium”.')
             self.status.set_label('')
             return
         context = self.last_direct if not task and actions.refers_to_result(prompt) else ''
@@ -512,10 +541,8 @@ class Agent(Adw.Application):
                     if not approve(task) or job.is_set():
                         show('Agent','Action cancelled.')
                         return
-                    if task['action']=='installed':
-                        name = task['package']
-                        current = packages.version(name)
-                        show('Package',f'{name} {current} is installed.' if current else f'{name} is not installed.')
+                    if task['action'] in ('installed','latest'):
+                        show('Package',packages.status(task['package'],latest=task['action']=='latest'))
                     elif task['action']=='list':
                         path = actions.local_folder(task,root)
                         show('Local · '+str(path),actions.listing(path))

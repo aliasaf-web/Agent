@@ -16,7 +16,7 @@ WEB = ('news', 'search')
 
 def refers_to_result(prompt):
     text = ' '.join(prompt.casefold().split()).strip('?! .')
-    return bool(re.search(
+    return bool(packages.version_question(prompt) or re.search(
         r"\b(?:this|that|it|these|them|those|the (?:first|second|third|last|results|headlines|list|output))\b",
         text) or re.match(r'^(?:what|why|how many|which one|summari[sz]e|explain)$',text))
 
@@ -25,6 +25,9 @@ def direct(prompt, previous_package=None):
     package = packages.parse_request(prompt, previous_package)
     if package:
         return package
+    if packages.version_question(prompt):
+        # A bare "what's the latest version?" is not a public search query.
+        return None
     text = ' '.join(prompt.split()).rstrip('?!.').replace('’',"'")
     name, _, arg = prompt.partition(' ')
     arg = arg.strip()
