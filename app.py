@@ -95,9 +95,6 @@ class Agent(Adw.Application):
         self.status = Gtk.Label(label='Ready',css_classes=['dim-label'],ellipsize=Pango.EllipsizeMode.END)
         body.append(self.status)
         line = Gtk.Box(spacing=8)
-        self.mode = Gtk.DropDown.new_from_strings(['Auto','Web','News'])
-        self.mode.set_tooltip_text('Auto, direct web search or news by topic')
-        line.append(self.mode)
         self.entry = Gtk.Entry(placeholder_text='Ask a question or describe a task…',hexpand=True)
         self.entry.connect('activate',self.send)
         line.append(self.entry)
@@ -185,14 +182,14 @@ class Agent(Adw.Application):
         group = Adw.PreferencesGroup(title='This conversation only')
         for key,title,detail in [
             ('local','Allow local listings','Skip review for direct folder listings only. Names stay on this computer.'),
-            ('web','Allow direct searches','Skip review for your direct News and Web requests. Queries go to external services.'),
+            ('web','Allow direct searches','Skip review for direct news and web searches. Queries go to external services.'),
             ('shell','Enable terminal requests','Always review each proposed command. Commands can work outside your folder.')]:
             toggle = Adw.SwitchRow(title=title,subtitle=detail,active=self.policy[key])
             toggle.connect('notify::active',lambda w,_,k=key:self.policy.update({k:w.get_active()}))
             group.add(toggle)
         box.append(group)
         box.append(label('Direct tools','heading'))
-        box.append(label('Auto recognises common requests. You can also enter these commands. Direct results stay out of model history.'))
+        box.append(label('Ask in your own words or use these shortcuts. Direct results stay out of model history.'))
         box.append(label('/list Downloads\n/list .\n/find report.pdf\n/info notes.txt\n/read notes.txt\n/mkdir Projects\n/news\n/news space exploration\n/web Debian documentation','monospace'))
         dialog.present(self.win)
 
@@ -200,8 +197,7 @@ class Agent(Adw.Application):
         self.transcript = []
         self.policy = dict(local=False,web=False,shell=True)
         self.history.clear()
-        if hasattr(self,'mode'):
-            self.mode.set_selected(0)
+        if hasattr(self,'status'):
             self.status.set_label('Ready')
         self.log = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=14)
         self.welcome = Adw.StatusPage(icon_name='io.github.aliasaf_web.Agent',
@@ -264,7 +260,7 @@ class Agent(Adw.Application):
         return False
 
     def busy(self,state):
-        for widget in (self.mode,self.controls,self.saved,self.folder,self.new,self.settings,self.base,self.model,self.key,self.entry):
+        for widget in (self.controls,self.saved,self.folder,self.new,self.settings,self.base,self.model,self.key,self.entry):
             widget.set_sensitive(not state)
         self.button.set_icon_name('media-playback-stop-symbolic' if state else 'go-up-symbolic')
         self.button.set_tooltip_text('Stop' if state else 'Send')
@@ -326,12 +322,11 @@ class Agent(Adw.Application):
             self.add('Stopped','No further steps will run. Completed changes remain.')
             return
         prompt = self.entry.get_text().strip()
-        mode = self.mode.get_selected_item().get_string()
-        if not prompt and mode != 'News':
+        if not prompt:
             return
         base,model,key = [row.get_text().strip() for row in (self.base,self.model,self.key)]
         try:
-            task = actions.direct(prompt,mode)
+            task = actions.direct(prompt)
             if task:
                 task,root = actions.target(task,self.root,self.places)
                 if 'path' in task:
@@ -349,8 +344,6 @@ class Agent(Adw.Application):
             return
         except OSError:
             self.add('Settings','Unable to save model settings.')
-        prompt = prompt or 'Top headlines'
-        self.mode.set_selected(0)
         self.entry.set_text('')
         self.add('You',prompt)
         self.job = job = threading.Event()

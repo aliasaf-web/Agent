@@ -41,13 +41,41 @@ class Upgrade(unittest.TestCase):
         with self.assertRaises(ValueError):
             actions.direct('/unknown local-data')
 
-    def test_routes(self):
-        self.assertEqual(actions.direct('tell me the latest news'),dict(action='news',query=''))
-        self.assertEqual(actions.direct('latest news about football')['query'],'football')
-        self.assertEqual(actions.direct('Debian','Web')['action'],'search')
-        self.assertEqual(actions.direct('search the web for Debian')['query'],'Debian')
-        self.assertEqual(actions.direct('/read note','Web')['action'],'read')
-        self.assertEqual(actions.direct('','News')['query'],'')
+    def test_single_input(self):
+        for prompt, expected in [
+            ('tell me the latest news', ''),
+            ('Latest news about Debian', 'Debian'),
+            ('What are the latest UK headlines?', 'UK'),
+            ('Please show me today’s news', ''),
+            ('Sports news', 'Sports'),
+            ('/news football', 'football'),
+        ]:
+            with self.subTest(prompt=prompt):
+                self.assertEqual(actions.direct(prompt), dict(action='news',query=expected))
+        for prompt in ("Who won yesterday's match?",'What is the latest version of Debian?',
+                       'What’s the weather in London?', 'Who is the current UK prime minister?'):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(actions.direct(prompt)['action'],'search')
+        for prompt in ('/web Debian','search the web for Debian','look up Debian online',
+                       'Can you search online for Debian?'):
+            self.assertEqual(actions.direct(prompt),dict(action='search',query='Debian'))
+        self.assertEqual(actions.direct('/read note')['action'],'read')
+        self.assertEqual(actions.direct('Show my downloads'),dict(action='list',path='Downloads'))
+
+    def test_ordinary_chat(self):
+        for prompt in ('', 'What is fake news?', 'Explain how web search works',
+                       'Write a story about the news', 'Create a document',
+                       'What is the latest file in my Downloads?', 'What is the current folder?',
+                       'Summarize these headlines', 'Who won the Battle of Hastings?'):
+            with self.subTest(prompt=prompt):
+                self.assertIsNone(actions.direct(prompt))
+
+    def test_file_type_request(self):
+        (self.root/'notes.PDF').touch()
+        (self.root/'old.pdf.bak').touch()
+        (self.root/'folder.pdf').mkdir()
+        task = actions.direct('Find my PDF files')
+        self.assertEqual(engine.perform(task,self.root,self.stop),'notes.PDF')
 
     def test_file_operations(self):
         def act(cmd):

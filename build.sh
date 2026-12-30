@@ -7,7 +7,7 @@ id=io.github.aliasaf_web.Agent
 mkdir -p "$stage/DEBIAN" "$stage/usr/bin"
 cat > "$stage/DEBIAN/control" <<CONTROL
 Package: aliasaf-agent
-Version: 0.2.0
+Version: 0.2.1
 Architecture: all
 Maintainer: aliasaf-web <aliasaf-web@users.noreply.github.com>
 Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0 (>= 4.12), gir1.2-adw-1 (>= 1.5), ca-certificates

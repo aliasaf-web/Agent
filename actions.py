@@ -13,12 +13,8 @@ PLACES = ('Downloads', 'Documents', 'Desktop', 'Pictures', 'Music', 'Videos')
 WEB = ('news', 'search')
 
 
-def direct(prompt, mode='Auto'):
+def direct(prompt):
     text = ' '.join(prompt.split()).rstrip('?!.').replace('’',"'")
-    if mode == 'Web' and not prompt.startswith('/'):
-        return dict(action='search', query=prompt)
-    if mode == 'News' and not prompt.startswith('/'):
-        return dict(action='news', query='' if text.lower() in ('latest','headlines') else prompt)
     name, _, arg = prompt.partition(' ')
     arg = arg.strip()
     if name.startswith('/') and name not in ('/list','/info','/read','/mkdir','/news','/web','/find'):
@@ -33,16 +29,61 @@ def direct(prompt, mode='Auto'):
         if not arg and name in ('/read','/mkdir'):
             raise ValueError('Add a path after '+name)
         return dict(action=name[1:], path=arg or '.')
-    prefix = r"(?:please )?(?:(?:can you |could you )?(?:show me |give me |get me |tell me |fetch |get ))?"
-    news = re.fullmatch(prefix+r"(?:what(?:'s| is| are) )?(?:the )?(?:(?:latest|today['’]s|current|breaking|top|live|recent) )?(?:news|headlines|news headlines)(?: today)?(?: (?:on|about|for|in) (.+))?", text, re.I)
-    if news:
-        return dict(action='news', query=news[1] or '')
-    web = re.fullmatch(r'(?:please )?(?:search the web|search online|web search|search the internet)(?: for)? (.+)',text,re.I)
-    if web:
-        return dict(action='search', query=web[1])
-    folder = re.fullmatch(prefix+r"(?:(?:what(?:'s| is) (?:inside|in)|list(?: all)?(?: files)?(?: (?:inside|in))?|files in) )?(?:(?:my|the) )?("+ '|'.join(PLACES) +r"|this folder|workspace)(?: folder| directory)?",text,re.I)
+    # Only send clear, single-purpose requests straight to a tool.
+    # Leave conversation and multi-step tasks to the configured model.
+    prefix = r"(?:please )?(?:(?:can|could|would) you )?"
+    request = re.sub('^'+prefix, '', text, flags=re.I)
+    request = re.sub(r' please$', '', request, flags=re.I)
+    ask = r"(?:(?:show|give|get|tell|find) me |fetch |get |show )?"
+    folder = re.fullmatch(
+        ask+r"(?:(?:what(?:'s| is) (?:inside|in)|list(?: all)?(?: files)?(?: (?:inside|in))?|files in) )?"
+        r"(?:(?:my|the) )?("+'|'.join(PLACES)+r"|this folder|workspace)(?: folder| directory)?",
+        request, re.I)
     if folder:
-        return dict(action='list',path=folder[1].title() if folder[1].title() in PLACES else '.')
+        place = folder[1].title()
+        return dict(action='list', path=place if place in PLACES else '.')
+    files = re.fullmatch(
+        r"(?:find|list|show|search for)(?: me)?(?: all)?(?: my| the)? "
+        r"(pdf|txt|png|jpg|jpeg|docx|xlsx|csv|mp3|mp4|zip|deb)(?: files|s)"
+        r"(?: in (?:this folder|the workspace))?", request, re.I)
+    if files:
+        return dict(action='find', path='.', query='*.'+files[1].lower())
+
+    news = re.fullmatch(
+        ask+r"(?:what(?:'s| is| are) )?(?:the )?(?:(?:latest|today's|current|breaking|top|live|recent) )?"
+        r"(?:news|headlines|news headlines)(?: today)?(?: (?:on|about|for|in|from) (.+))?",
+        request, re.I)
+    if news:
+        return dict(action='news',query=news[1] or '')
+
+    web = re.fullmatch(
+        r"(?:search (?:the web|online|the internet)|web search|look up online)"
+        r"(?: for)? (.+)|(?:look up|find|search for) (.+) online",request,re.I)
+    if web:
+        return dict(action='search',query=web[1] or web[2])
+
+    # Avoid treating personal data or local tasks as public search terms.
+    if re.search(r"\b(?:my|mine|our|local|workspace|folder|file|files|password|secret|token)\b|[/\\@]",request,re.I):
+        return None
+    topic = re.fullmatch(
+        ask+r"(?:what(?:'s| is| are) )?(?:the )?(?:latest|today's|breaking|top|recent) "
+        r"([\w &'-]{1,60}?) (?:news|headlines)(?: today)?",request,re.I)
+    if not topic:
+        topic = re.fullmatch(
+            ask+r"(?:the )?(uk|world|business|sport|sports|football|tech|technology|science|local politics|politics)"
+            r" (?:news|headlines)(?: today)?",request,re.I)
+    if topic:
+        return dict(action='news',query=topic[1])
+
+    current = (
+        r"who won .*\b(?:today|yesterday|last night|match|game|race|election|final)\b.*",
+        r"(?:what(?:'s| is| was) )?(?:the )?(?:weather|forecast|live score|current price|exchange rate) "
+        r"(?:in|for|of|between|today|tomorrow|now)\b.*",
+        r"(?:what(?:'s| is) |who is )(?:the )?(?:current|latest) .+",
+        r"(?:what(?:'s| is| was) )?(?:the )?score (?:of|in|for) .+",
+    )
+    if any(re.fullmatch(ask+pattern,request,re.I) for pattern in current):
+        return dict(action='search',query=request)
     return None
 
 
@@ -134,12 +175,16 @@ def find(path,query,stop):
         raise ValueError('Choose a folder and a non-empty filename fragment.')
     matches = []
     count = 0
+    needle = query.casefold()
+    extension = needle.startswith('*.')
     for here,dirs,files in os.walk(path,followlinks=False):
         if stop.is_set():
             return 'Stopped'
-        for name in dirs+files:
+        for index,name in enumerate(dirs+files):
             count += 1
-            if query.casefold() in name.casefold():
+            hit = (index >= len(dirs) and name.casefold().endswith(needle[1:])
+                   if extension else needle in name.casefold())
+            if hit:
                 matches.append(str((Path(here)/name).relative_to(path)))
             if count>=20000 or len(matches)>=100:
                 return '\n'.join(matches+['Search limit reached.'])

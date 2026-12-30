@@ -44,4 +44,18 @@ with tempfile.TemporaryDirectory() as tmp:
     assert list(app.storage.items('chats'))
     agent.clear()
     assert not agent.policy['local']
+    agent.policy['web'] = True
+    sample = 'Example headline\n30 Dec 2026 · 21:03 UTC\nDescription\nhttps://example.org/article'
+    app.actions.news = lambda _: sample
+    app.engine.search = lambda _: sample
+    for prompt,title in [('tell me the latest news','News'),('search online for Debian','Search')]:
+        agent.entry.set_text(prompt)
+        agent.send()
+        while agent.job:
+            context.iteration(True)
+        assert agent.transcript[-1] == [title,sample]
+        card = agent.log.get_last_child()
+        link = card.get_last_child().get_prev_sibling()
+        assert isinstance(link,app.Gtk.LinkButton)
+        assert link.get_uri() == 'https://example.org/article'
     agent.win.close()
