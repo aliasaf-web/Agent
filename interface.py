@@ -115,12 +115,18 @@ def message(title,text):
                     card.append(link)
                 block.append(card)
         elif title=='Agent':
-            for kind,body,language in fmt.blocks(text):
+            parts = list(fmt.blocks(text))
+            if not any(body.strip() for _,body,_ in parts):
+                block.append(label(text.strip() or 'No response received. Try again.'))
+                parts = []
+            for kind,body,language in parts:
                 if kind=='code':
                     block.append(code_block(body,language))
                 else:
                     part = label('', 'title-4' if kind=='heading' else 'agent-message')
                     part.set_markup(fmt.inline(body.replace('\x00','�')))
+                    if body.strip() and not part.get_text().strip():
+                        part.set_text(body)
                     block.append(part)
         else:
             block.append(label(text,'agent-message'))

@@ -66,6 +66,7 @@ def inline(text):
         else:
             out.append(escape(m[0]))
         pos = m.end()
+    out.append(escape(text[pos:]))
     return ''.join(out)
 
 

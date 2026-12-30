@@ -3,6 +3,15 @@ import presentation as fmt
 
 
 class Presentation(TestCase):
+    def test_chromium_reply(self):
+        self.assertEqual(fmt.inline('Open a terminal.'),'Open a terminal.')
+        self.assertEqual(fmt.inline('Use **GNOME Software** to install Chromium.'),
+                         'Use <b>GNOME Software</b> to install Chromium.')
+        self.assertEqual(fmt.inline('**A** < B & C'),'<b>A</b> &lt; B &amp; C')
+        lines = list(fmt.blocks('1. Open a terminal.\n2. Run the command.'))
+        self.assertEqual([fmt.inline(body) for _,body,_ in lines],
+                         ['1.  Open a terminal.', '2.  Run the command.'])
+
     def test_markdown(self):
         text = '# Setup\n\nHello **Debian**\n\n- one\n- two\n1. start'
         self.assertEqual(list(fmt.blocks(text)),[

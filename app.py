@@ -12,6 +12,7 @@ from gi.repository import Adw, Gtk, GLib, Pango
 from urllib.parse import urlsplit
 import engine
 import actions
+import packages
 import storage
 import providers as pv
 import provider_ui
@@ -29,6 +30,7 @@ class Agent(Adw.Application):
             return
         self.history = []
         self.job = None
+        self.installing = False
         try:
             saved = json.loads(CONFIG.read_text())
             if not isinstance(saved,dict):
@@ -262,18 +264,30 @@ class Agent(Adw.Application):
         for key,title,detail in [
             ('local','Allow local listings','Skip review for direct folder listings only. Names stay on this computer.'),
             ('web','Allow direct searches','Skip review for direct news and web searches. Queries go to external services.'),
-            ('shell','Enable terminal requests','Always review each proposed command. Commands can work outside your folder.')]:
+            ('shell','Allow terminal and install requests','Always review each command or installation. Commands can work outside your folder.')]:
             toggle = Adw.SwitchRow(title=title,subtitle=detail,active=self.policy[key])
             toggle.connect('notify::active',lambda w,_,k=key:self.policy.update({k:w.get_active()}))
             group.add(toggle)
         box.append(group)
+        style = Adw.PreferencesGroup(title='Reply preferences',
+            description='Optional. Saved on this computer and sent to your model. Leave out private information.')
+        instructions = Adw.EntryRow(title='For example, use short answers in English',
+                                    text=self.catalog.preferences,show_apply_button=True)
+        def apply_style(widget):
+            self.catalog.preferences = widget.get_text().strip()
+            self.persist()
+        instructions.connect('apply',apply_style)
+        style.add(instructions)
+        box.append(style)
         box.append(label('Direct tools','heading'))
         box.append(label('Ask in your own words or use these shortcuts. Direct results stay out of model history.'))
-        box.append(label('/list Downloads\n/list .\n/find report.pdf\n/info notes.txt\n/read notes.txt\n/mkdir Projects\n/news\n/news space exploration\n/web Debian documentation','monospace'))
+        box.append(label('/list Downloads\n/list .\n/find report.pdf\n/info notes.txt\n/read notes.txt\n/mkdir Projects\n/install chromium\n/news\n/news space exploration\n/web Debian documentation','monospace'))
         dialog.present(self.win)
 
     def clear(self,*_):
         self.transcript = []
+        self.last_direct = ''
+        self.last_package = None
         self.policy = dict(local=False,web=False,shell=True)
         self.history = []
         self.status.set_label('')
@@ -315,6 +329,9 @@ class Agent(Adw.Application):
         GLib.timeout_add(60,reveal)
 
     def closing(self,*_):
+        if self.installing:
+            self.status.set_label('Waiting for Debian to finish. You can dismiss the authentication dialog.')
+            return True
         if self.job:
             self.job.set()
         self.job = None
@@ -329,6 +346,8 @@ class Agent(Adw.Application):
     def activity(self,action):
         names = dict(list='Listing files…',read='Reading file…',find='Finding files…',
                      info='Checking file details…',mkdir='Creating folder…',create='Creating file…',
+                     install='Waiting for Debian to install and verify the package…',
+                     installed='Checking package status…',context='Thinking…',
                      shell='Running command…',news='Fetching headlines…',search='Searching the web…')
         self.status.set_label(names.get(action,'Working…'))
 
@@ -340,22 +359,35 @@ class Agent(Adw.Application):
             self.activity(action)
             decision.append(True)
             return
-        if action=='shell' and not self.policy['shell']:
-            self.add('Terminal disabled','Enable terminal requests in Tools and approvals to use commands.')
+        if action in ('shell','install') and not self.policy['shell']:
+            self.add('Terminal disabled','Enable terminal and install requests in Tools and approvals.')
             decision.append(False)
             return
         notice = 'No data goes to the model.' if direct else 'Results go to '+str(urlsplit(base).hostname)+'.'
         if action == 'shell':
             notice = 'Runs with your full permissions, including outside this folder. '+notice
+        elif action=='install':
+            notice = ('Install from your configured APT sources? Debian may ask for authentication. '
+                      'Use only the system dialog for your password. The installation stays local.')
+        elif action=='installed':
+            notice = 'Check Debian package status locally. No data goes to the model.'
+        elif action=='context':
+            notice = 'Share this previous result with '+str(urlsplit(base).hostname)+' for this follow-up?'
         elif action == 'search':
             notice = 'DuckDuckGo receives the query. Bing is the fallback. '+notice
         elif action == 'news':
             notice = ('Google News receives this topic. ' if task['query'] else 'Fetch headlines from BBC News with Google News as fallback. ')+notice
         names = dict(list='List folder',read='Read file',find='Find files',info='Show details',
                      mkdir='Create folder',create='Create file',shell='Run command',
+                     install='Install '+task.get('package',''),installed='Check installation',
+                     context='Share previous result',
                      news='Get headlines',search='Search the web')
         dialog = Adw.AlertDialog.new(names[action]+'?',notice)
-        if action in actions.WEB:
+        if action in ('context','install'):
+            preview = task['preview']
+        elif action=='installed':
+            preview = task['package']
+        elif action in actions.WEB:
             preview = task['query'] or 'Top headlines'
         elif action=='shell':
             preview = str(root)+'\n\n'+json.dumps(task['command'],ensure_ascii=True)
@@ -370,20 +402,25 @@ class Agent(Adw.Application):
         box.set_child(label(preview,'monospace'))
         dialog.set_extra_child(box)
         dialog.add_response('cancel','Cancel')
-        dialog.add_response('allow','Allow once')
+        dialog.add_response('allow','Install' if action=='install' else 'Allow once')
         dialog.set_close_response('cancel')
         dialog.set_default_response('cancel')
-        if action in ('shell','create','mkdir'):
+        if action in ('shell','create','mkdir','install'):
             dialog.set_response_appearance('allow',Adw.ResponseAppearance.DESTRUCTIVE)
         def answered(widget,response):
             if response=='allow':
                 self.activity(action)
+                if action=='install':
+                    self.installing = True
+                    self.entry.button.set_sensitive(False)
             decision.append(response=='allow')
         self.status.set_label('Waiting for approval…')
         dialog.connect('response',answered)
         dialog.present(self.win)
 
     def send(self,*_,share_with=None):
+        if self.installing:
+            return
         if self.job:
             self.closing()
             self.busy(False)
@@ -394,7 +431,7 @@ class Agent(Adw.Application):
             return
         base = ''
         try:
-            task = actions.direct(prompt)
+            task = actions.direct(prompt,self.last_package)
             if task:
                 task,root = actions.target(task,self.root,self.places)
                 if 'path' in task:
@@ -418,8 +455,21 @@ class Agent(Adw.Application):
             return
         self.entry.set_text('')
         self.add('You',prompt)
+        self.last_package = task.get('package') if task else None
+        if task and task['action'] in ('instructions','clarify'):
+            self.last_direct = ''
+            self.add('Agent',packages.instructions(task['package']) if task['action']=='instructions'
+                     else 'Which Debian package do you mean? For example, “install chromium”.')
+            self.status.set_label('')
+            return
+        context = self.last_direct if not task and actions.refers_to_result(prompt) else ''
+        if not context:
+            self.last_direct = ''
+        preferences = self.catalog.preferences
         self.job = job = threading.Event()
         self.busy(True)
+        if task and task['action']=='install':
+            self.status.set_label('Checking package status and dependencies…')
         history = self.history+[dict(role='user',content=prompt)]
 
         direct = task is not None
@@ -435,6 +485,9 @@ class Agent(Adw.Application):
             def update():
                 if self.job is job:
                     self.add(title,text)
+                    if direct and (title in ('Search','News','Read','Find','Info','Package','Mkdir')
+                                   or title.startswith('Local · ')):
+                        self.last_direct = (title+'\n'+text)[:engine.LIMIT]
                     if not direct:
                         self.status.set_label('Thinking…')
             GLib.idle_add(update)
@@ -444,6 +497,8 @@ class Agent(Adw.Application):
                 if answer:
                     self.previous = pv.identity(provider)
                     self.history = (history+[dict(role='assistant',content=answer)])[-10:]
+                    self.last_direct = ''
+                self.installing = False
                 self.job = None
                 self.busy(False)
 
@@ -451,18 +506,29 @@ class Agent(Adw.Application):
             answer = None
             try:
                 if direct:
+                    if task['action']=='install':
+                        show('Package',packages.install(task['package'],approve,job))
+                        return
                     if not approve(task) or job.is_set():
                         show('Agent','Action cancelled.')
                         return
-                    if task['action']=='list':
+                    if task['action']=='installed':
+                        name = task['package']
+                        current = packages.version(name)
+                        show('Package',f'{name} {current} is installed.' if current else f'{name} is not installed.')
+                    elif task['action']=='list':
                         path = actions.local_folder(task,root)
                         show('Local · '+str(path),actions.listing(path))
                     else:
                         show(task['action'].title(),engine.perform(task,root,job)[:engine.LIMIT])
                     return
+                if context and not approve(dict(action='context',preview=context)):
+                    show('Agent','Cancelled. The previous result was not shared.')
+                    return
                 key = self.keys.read(provider)
                 if not job.is_set():
-                    answer = engine.run(lambda m:pv.chat(provider,model,key,m),history,root,approve,show,job)
+                    answer = engine.run(lambda m:pv.chat(provider,model,key,m),history,root,approve,show,job,
+                                        preferences=preferences,context=context)
             except HTTPError as e:
                 if direct:
                     show('Source unavailable',f'HTTP {e.code}. Try another source or search term.')

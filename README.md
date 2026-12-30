@@ -4,14 +4,28 @@ A GTK4 and Libadwaita desktop assistant. Choose a hosted provider or run a local
 
 ## Install
 
-Download [aliasaf-agent_0.4.0_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_0.4.0_all.deb) and run these commands from the download folder.
+Download [aliasaf-agent_0.5.0_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_0.5.0_all.deb) and run these commands from the download folder.
 
 ```sh
-sudo apt install ./aliasaf-agent_0.4.0_all.deb
+sudo apt install ./aliasaf-agent_0.5.0_all.deb
 aliasaf-agent
 ```
 
 You can also open **Agent** from the applications menu.
+
+## Changes in 0.5.0
+
+The chat shows plain text and the words after bold text, links and inline code. Replies default to a short answer. In **Tools and approvals**, use **Reply preferences** and the apply button to save optional instructions such as a preferred language. The text is stored locally and included in model requests. Keep secrets out of it.
+
+- **Tell me how to install Chromium** displays instructions only.
+- **Install Chromium browser in my PC** checks Debian's package database and previews the proposed APT changes. You can also use **Install it** immediately after asking for instructions.
+- **Is Chromium installed?** checks the locally installed package version.
+
+Installation works with one exact Debian repository package name at a time. The app uses your configured APT sources and current package lists. It requests approval in Agent, then invokes the system authentication service for that specific package and version. Use only the desktop authentication dialog for an administrator password. The app does not ask for it in chat. A desktop polkit agent is required when authentication is needed. If the package cannot be found, check its name and refresh stale package lists in your package manager.
+
+The installer rejects removal plans and checks the installed version after APT completes. Dependency changes are estimates from an APT simulation. After clicking **Install**, cancel at the system prompt or let Debian finish. Agent disables Stop and window closing during the transaction to avoid interrupting package configuration. This installation path is local and unavailable to model-generated tool calls. It does not install downloaded files.
+
+For multi-step requests the model can use up to eight approved operations. The app checks file and folder creation, reports non-zero command exits and gives the model a limited opportunity to correct missing or invalid actions. A successful command exit alone cannot establish every effect of a command. Reliability depends on the model and the task.
 
 ## Provider Settings
 
@@ -38,7 +52,7 @@ On upgrade from 0.3.0, the previous URL, model and saved profiles are imported. 
 * Choose a local folder, preferably an empty test folder. Try **Create a file called hello.txt containing Hello Debian, then read it back**. Review each proposed action. Cancel ends the task.
 * A new conversation or a folder change clears chat history. Each request permits up to eight actions. Models must follow the JSON instructions to take actions. Some models may just reply with text.
 
-## Chat interface in 0.4.0
+## Chat interface in 0.5.0
 
 - The rectangular writing box expands as you type. Press **Enter** to send and **Shift+Enter** to insert a line break. Long drafts scroll inside the box. The send button becomes Stop during a request.
 - Choose a model inside the writing box or open Provider Settings from there.
@@ -48,7 +62,7 @@ On upgrade from 0.3.0, the previous URL, model and saved profiles are imported. 
 
 ## Tools
 
-Use the same input for everything. Try **Tell me what is in my Downloads folder**, **Find my PDF files**, **Search the web for Debian**, or **Tell me the latest news**. Agent recognises common requests and selects the tool automatically. These direct actions work without a model. They do not enter model history. Copy a result into a prompt if you want to share it with your model.
+Use the same input for everything. Try **Tell me what is in my Downloads folder**, **Find my PDF files**, **Search the web for Debian**, or **Tell me the latest news**. Agent recognises common requests and selects the tool automatically. These direct actions work without a model. They stay local to the chat by default. For a follow-up such as **Summarise these headlines**, Agent may offer to include the previous result. Review the preview before sharing. The model’s reply may quote this data and becomes part of the conversation.
 
 | Input | What happens |
 | --- | --- |
@@ -58,6 +72,7 @@ Use the same input for everything. Try **Tell me what is in my Downloads folder*
 | `/info notes.txt` | Show size and modification date |
 | `/read notes.txt` | Preview text locally |
 | `/mkdir Reports` | Create a new folder after confirmation |
+| `/install chromium` | Preview a package installation for approval |
 | `/news` | Fetch BBC News headlines with Google News as fallback |
 | `/news space exploration` | Get Google News links for a topic using the UK edition |
 | `/web Debian documentation` | Search DuckDuckGo with Bing as fallback |
@@ -72,14 +87,14 @@ Open the top right **Tools and approvals** menu to allow repeated direct listing
 
 For model-backed tasks, prompts, recent model conversation and approved action results go to the configured model. File reads send up to 16,000 characters. Directory listings include up to 300 entries. The create tool never overwrites a file. Search queries go to the external services shown in the permission dialog.
 
-**Shell commands have your full user permissions and can affect files outside the chosen folder or access the network.** The folder is a working directory, not a sandbox. Review the entire command before approving. Avoid running this app as root. Commands have a 30 second timeout and limited output. Stop prevents further steps but cannot undo changes or retract network requests. Already running requests may finish in the background.
+**Shell commands have your full user permissions and can affect files outside the chosen folder or access the network.** The folder is a working directory, not a sandbox. Review the entire command before approving. Avoid running this app as root. Shell commands have a 30 second timeout and limited output. Stop prevents further steps but cannot undo changes or retract network requests. Already running requests may finish in the background.
 
 ## Build and test from the repository
 
 ```sh
 python3 -m unittest -v
 sh build.sh
-sudo apt install ./aliasaf-agent_0.4.0_all.deb
+sudo apt install ./aliasaf-agent_0.5.0_all.deb
 ```
 
 To smoke test the installed app with a simulated provider, install xvfb, xauth and dbus-x11 and run `GTK_A11Y=none timeout 30s xvfb-run -a dbus-run-session -- python3 smoke.py`. Remove the app with `sudo apt remove aliasaf-agent`. Settings remain in `~/.config/aliasaf-agent/` by default.

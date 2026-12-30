@@ -61,6 +61,7 @@ def needs_consent(history, previous, p):
 
 class Catalogue:
     def __init__(self, saved, legacy=()):
+        self.preferences = saved.get('preferences','') if isinstance(saved.get('preferences'),str) else ''
         self.providers = {k:spec(k,url) for k,(_,url) in PRESETS.items()}
         self.active = []
         self.stars = []
@@ -154,6 +155,7 @@ class Catalogue:
         path = Path(path)
         path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
         data = dict(folder=str(folder),active=self.active,stars=self.stars,recent=self.recent,
+                    preferences=self.preferences,
                     providers={pid:{k:p[k] for k in ('url','enabled','stored','manual','models')}
                                for pid,p in self.providers.items()})
         with tempfile.NamedTemporaryFile('w',dir=path.parent,delete=False) as f:

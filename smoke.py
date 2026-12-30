@@ -46,7 +46,17 @@ with tempfile.TemporaryDirectory() as tmp:
             dialog.force_close()
             approved = True
     assert approved and agent.history[-1]['content']=='Finished'
+    reply = agent.log.get_last_child()
+    assert reply.get_first_child().get_next_sibling().get_text()=='Finished'
+    agent.add('Agent','Use **GNOME Software** to install Chromium.')
+    reply = agent.log.get_last_child()
+    assert reply.get_first_child().get_next_sibling().get_text()=='Use GNOME Software to install Chromium.'
+    agent.entry.set_text('tell me how to install chromium')
+    agent.send()
+    assert 'sudo apt install chromium' in agent.transcript[-1][1]
+    assert agent.last_package=='chromium'
     agent.clear()
+    assert agent.last_package is None
     agent.policy['local'] = True
     downloads = Path(tmp)/'Downloads'
     downloads.mkdir()

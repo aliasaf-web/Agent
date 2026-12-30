@@ -5,6 +5,7 @@ from itertools import islice
 from pathlib import Path
 import re
 import os
+import packages
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener
 from xml.etree import ElementTree as ET
@@ -13,7 +14,17 @@ PLACES = ('Downloads', 'Documents', 'Desktop', 'Pictures', 'Music', 'Videos')
 WEB = ('news', 'search')
 
 
-def direct(prompt):
+def refers_to_result(prompt):
+    text = ' '.join(prompt.casefold().split()).strip('?! .')
+    return bool(re.search(
+        r"\b(?:this|that|it|these|them|those|the (?:first|second|third|last|results|headlines|list|output))\b",
+        text) or re.match(r'^(?:what|why|how many|which one|summari[sz]e|explain)$',text))
+
+
+def direct(prompt, previous_package=None):
+    package = packages.parse_request(prompt, previous_package)
+    if package:
+        return package
     text = ' '.join(prompt.split()).rstrip('?!.').replace('’',"'")
     name, _, arg = prompt.partition(' ')
     arg = arg.strip()
@@ -34,6 +45,14 @@ def direct(prompt):
     prefix = r"(?:please )?(?:(?:can|could|would) you )?"
     request = re.sub('^'+prefix, '', text, flags=re.I)
     request = re.sub(r' please$', '', request, flags=re.I)
+    if re.search(r'\b(?:then|after that|and (?:create|save|write|summari[sz]e|read|list|find))\b',
+                 request,re.I):
+        return None
+    folder_name = re.fullmatch(
+        r'(?:create|make) (?:a |the )?(?:new )?(?:folder|directory) (?:named |called )?'
+        r'([\w.-]+)',request,re.I)
+    if folder_name and folder_name[1] not in ('.','..'):
+        return dict(action='mkdir',path=folder_name[1])
     ask = r"(?:(?:show|give|get|tell|find) me |fetch |get |show )?"
     folder = re.fullmatch(
         ask+r"(?:(?:what(?:'s| is) (?:inside|in)|list(?: all)?(?: files)?(?: (?:inside|in))?|files in) )?"
