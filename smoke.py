@@ -6,11 +6,23 @@ sys.path.insert(0,'/usr/share/aliasaf-agent')
 import app
 
 with tempfile.TemporaryDirectory() as tmp:
+    app.storage.DATA = Path(tmp)
     app.CONFIG = Path(tmp)/'settings.json'
     agent = app.Agent(application_id='io.github.aliasaf_web.Agent')
     agent.register(None)
     agent.activate()
     assert agent.win.get_visible()
+    assert not agent.status.get_visible()
+    assert isinstance(agent.entry.editor, app.Gtk.TextView)
+    agent.entry.set_text('one\ntwo\nthree\nfour')
+    assert agent.entry.viewport.get_min_content_height() > 42
+    assert agent.entry.get_text().count('\n') == 3
+    agent.entry.set_text('')
+    assert not agent.entry.button.get_sensitive()
+    agent.split.set_show_sidebar(False)
+    agent.split.set_show_sidebar(True)
+    agent.save_item('profiles')
+    assert list(app.storage.items('profiles'))
     agent.root = Path(tmp)
     answers = iter(['{"action":"list","path":"."}', 'Finished'])
     app.engine.chat = lambda *_: next(answers)
@@ -42,6 +54,12 @@ with tempfile.TemporaryDirectory() as tmp:
     app.storage.DATA = Path(tmp)
     agent.save_item('chats')
     assert list(app.storage.items('chats'))
+    agent.search.set_text('demo')
+    agent.filter_recents()
+    assert agent.recent_rows[0][0].get_visible()
+    agent.search.set_text('no such transcript')
+    agent.filter_recents()
+    assert not agent.recent_rows[0][0].get_visible()
     agent.clear()
     assert not agent.policy['local']
     agent.policy['web'] = True
@@ -54,8 +72,9 @@ with tempfile.TemporaryDirectory() as tmp:
         while agent.job:
             context.iteration(True)
         assert agent.transcript[-1] == [title,sample]
-        card = agent.log.get_last_child()
-        link = card.get_last_child().get_prev_sibling()
+        block = agent.log.get_last_child()
+        card = block.get_last_child().get_prev_sibling()
+        link = card.get_last_child()
         assert isinstance(link,app.Gtk.LinkButton)
         assert link.get_uri() == 'https://example.org/article'
     agent.win.close()

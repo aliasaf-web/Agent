@@ -13,22 +13,11 @@ from urllib.parse import urlsplit
 import engine
 import actions
 import storage
+import presentation as fmt
+import interface as ui
+from interface import label, padded
 
 CONFIG = Path(os.getenv('XDG_CONFIG_HOME') or Path.home()/'.config')/'aliasaf-agent'/'settings.json'
-
-
-def padded(widget, n=16):
-    for side in ('top','bottom','start','end'):
-        getattr(widget,'set_margin_'+side)(n)
-    return widget
-
-
-def label(text, style=None):
-    w = Gtk.Label(label=text.replace('\x00','�'), xalign=0, wrap=True,
-                  wrap_mode=Pango.WrapMode.WORD_CHAR, selectable=True)
-    if style:
-        w.add_css_class(style)
-    return w
 
 
 class Agent(Adw.Application):
@@ -54,18 +43,31 @@ class Agent(Adw.Application):
             folder = GLib.get_user_special_dir(getattr(GLib.UserDirectory,key))
             place = Path(folder or Path.home()/name).resolve()
             self.places[name] = place if place != self.root else self.root/name
+        ui.install_style()
         self.win = Adw.ApplicationWindow(application=self,title='Agent',
-                                         default_width=760,default_height=740)
-        self.win.connect('close-request', self.closing)
+                    default_width=1040,default_height=700,width_request=380,height_request=450)
+        self.win.connect('close-request',self.closing)
+        self.split = Adw.OverlaySplitView(show_sidebar=True,min_sidebar_width=222,
+                                         max_sidebar_width=272,sidebar_width_fraction=.24)
+        self.win.set_content(self.split)
+        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse('max-width: 760sp'))
+        narrow.add_setter(self.split,'collapsed',True)
+        self.win.add_breakpoint(narrow)
+
         view = Adw.ToolbarView()
-        self.win.set_content(view)
+        self.split.set_content(view)
         bar = Adw.HeaderBar()
-        self.new = Gtk.Button(icon_name='document-new-symbolic',tooltip_text='New conversation')
-        self.new.connect('clicked',self.clear)
-        bar.pack_start(self.new)
-        self.saved = Gtk.Button(icon_name='document-open-symbolic',tooltip_text='Saved chats and profiles')
-        self.saved.connect('clicked',self.library)
-        bar.pack_start(self.saved)
+        toggle = Gtk.Button(icon_name='sidebar-show-symbolic',tooltip_text='Toggle sidebar')
+        toggle.connect('clicked',lambda *_:self.split.set_show_sidebar(not self.split.get_show_sidebar()))
+        bar.pack_start(toggle)
+        self.new_button = Gtk.Button(icon_name='document-new-symbolic',tooltip_text='New chat')
+        self.new_button.connect('clicked',self.clear)
+        bar.pack_start(self.new_button)
+        self.folder = Gtk.Button(css_classes=['flat'])
+        self.folder.set_child(Adw.ButtonContent(icon_name='folder-open-symbolic',can_shrink=True))
+        self.folder.connect('clicked',self.choose)
+        self.folder_title()
+        bar.set_title_widget(self.folder)
         self.controls = Gtk.Button(icon_name='view-more-symbolic',tooltip_text='Tools and approvals')
         self.controls.connect('clicked',self.preferences)
         bar.pack_end(self.controls)
@@ -73,37 +75,131 @@ class Agent(Adw.Application):
                                          tooltip_text='Model settings', active=not saved.get('model'))
         bar.pack_end(self.settings)
         view.add_top_bar(bar)
-        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12)
-        view.set_content(Adw.Clamp(maximum_size=760,child=padded(body,14)))
+        body = Gtk.Box(orientation=ui.VERTICAL,spacing=10)
+        view.set_content(Adw.Clamp(maximum_size=800,child=padded(body,16)))
         group = Adw.PreferencesGroup()
         self.base = Adw.EntryRow(title='API base URL',text=saved.get('url','http://localhost:11434/v1'))
         self.model = Adw.EntryRow(title='Model',text=saved.get('model','llama3.2'))
         self.key = Adw.PasswordEntryRow(title='API key · optional, this session only')
-        self.base.connect('changed',lambda *_: self.key.set_text(''))
+        self.base.connect('changed',lambda *_:self.key.set_text(''))
         for row in (self.base,self.model,self.key):
             group.add(row)
         self.settings.bind_property('active',group,'visible',2)
         body.append(group)
-        self.folder = Gtk.Button(tooltip_text='Choose workspace')
-        self.folder.set_child(Adw.ButtonContent(icon_name='folder-open-symbolic',label=str(self.root)))
-        self.folder.get_child().set_can_shrink(True)
-        self.folder.connect('clicked',self.choose)
-        body.append(self.folder)
         self.scroll = Gtk.ScrolledWindow(vexpand=True,hscrollbar_policy=Gtk.PolicyType.NEVER)
         body.append(self.scroll)
-        self.clear()
-        self.status = Gtk.Label(label='Ready',css_classes=['dim-label'],ellipsize=Pango.EllipsizeMode.END)
+        self.status = Gtk.Label(xalign=0,css_classes=['dim-label','caption'],
+                                ellipsize=Pango.EllipsizeMode.END)
+        self.status.connect('notify::label',lambda w,_:w.set_visible(bool(w.get_label())))
+        self.status.set_visible(False)
         body.append(self.status)
-        line = Gtk.Box(spacing=8)
-        self.entry = Gtk.Entry(placeholder_text='Ask a question or describe a task…',hexpand=True)
-        self.entry.connect('activate',self.send)
-        line.append(self.entry)
-        self.button = Gtk.Button(icon_name='go-up-symbolic',tooltip_text='Send',css_classes=['suggested-action'])
-        self.button.connect('clicked',self.send)
-        line.append(self.button)
-        body.append(line)
+        self.models = Gtk.Popover()
+        self.model_menu(self.models)
+        self.entry = ui.Composer(self.send,self.models)
+        body.append(self.entry)
+        self.model.connect('changed',self.model_title)
+        self.model_title()
+        self.sidebar()
+        self.clear()
         self.win.present()
-        self.entry.grab_focus()
+        self.entry.editor.grab_focus()
+
+    def folder_title(self):
+        self.folder.get_child().set_label(self.root.name or '/')
+        self.folder.set_tooltip_text('Choose workspace · '+str(self.root))
+
+    def sidebar(self):
+        panel = Adw.ToolbarView()
+        self.split.set_sidebar(panel)
+        header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title='Agent'))
+        panel.add_top_bar(header)
+        side = Gtk.Box(orientation=ui.VERTICAL,spacing=9,css_classes=['agent-sidebar'])
+        panel.set_content(padded(side,12))
+        side.append(ui.flat('document-new-symbolic','New chat',self.clear))
+        self.search = Gtk.SearchEntry(placeholder_text='Search saved chats')
+        self.search.connect('search-changed',self.filter_recents)
+        side.append(self.search)
+        side.append(Gtk.Label(label='Recent saved chats',xalign=0,margin_start=8,margin_top=10,
+                              css_classes=['caption-heading','dim-label']))
+        self.recent_scroll = Gtk.ScrolledWindow(vexpand=True,hscrollbar_policy=Gtk.PolicyType.NEVER)
+        side.append(self.recent_scroll)
+        side.append(Gtk.Separator())
+        self.saved = ui.flat('document-open-symbolic','Chats and profiles',self.library)
+        side.append(self.saved)
+        side.append(ui.flat('preferences-system-symbolic','Model settings',self.open_settings))
+        self.side = side
+        self.refresh_recent()
+
+    def refresh_recent(self):
+        recent = Gtk.Box(orientation=ui.VERTICAL,spacing=2)
+        self.recent_rows = []
+        for path,summary,data in storage.items('chats'):
+            caption = ' '.join(summary.split())
+            title = Gtk.Label(label=caption,ellipsize=Pango.EllipsizeMode.END,xalign=0)
+            button = Gtk.Button(child=title,tooltip_text=caption[:240],css_classes=['flat','recent'])
+            button.connect('clicked',lambda _,item=data:self.restore_chat(item))
+            recent.append(button)
+            self.recent_rows.append((button,data['log']))
+        self.empty = padded(label('','dim-label'),8)
+        recent.append(self.empty)
+        self.recent_scroll.set_child(recent)
+        self.filter_recents()
+
+    def filter_recents(self,*_):
+        query = self.search.get_text()
+        any_visible = False
+        for button,log in self.recent_rows:
+            visible = fmt.matches(log,query)
+            button.set_visible(visible)
+            any_visible |= visible
+        self.empty.set_label('No matches' if query else 'Save a chat in Chats and profiles to see it here.')
+        self.empty.set_visible(not any_visible)
+
+    def restore_chat(self,data):
+        self.clear()
+        for title,text in data['log']:
+            self.add(title,text)
+        self.previous = data['provider']
+        self.history = list(data['history'])
+        self.status.set_label('Chat opened. Check the workspace before continuing.')
+
+    def open_settings(self,*_):
+        self.models.popdown()
+        if self.split.get_collapsed():
+            self.split.set_show_sidebar(False)
+        self.settings.set_active(True)
+        self.model.grab_focus()
+
+    def model_title(self,*_):
+        name = self.model.get_text().strip()
+        self.entry.model_name.set_label(name or 'Choose model')
+        self.entry.picker.set_tooltip_text('Switch model · '+name)
+
+    def select_profile(self,data):
+        self.models.popdown()
+        if self.base.get_text().strip() != data['url']:
+            self.base.set_text(data['url'])
+            self.settings.set_active(True)
+            self.status.set_label('Provider changed. Enter a key if needed. Your next model request starts a new chat.')
+        self.model.set_text(data['model'])
+        self.entry.editor.grab_focus()
+
+    def model_menu(self,popover):
+        box = Gtk.Box(orientation=ui.VERTICAL,spacing=4)
+        box.append(padded(label('Saved models','heading'),6))
+        for _,_,data in storage.items('profiles'):
+            caption = data['model']+' · '+str(urlsplit(data['url']).hostname)
+            b = Gtk.Button(child=Gtk.Label(label=caption,xalign=0,max_width_chars=32,
+                                ellipsize=Pango.EllipsizeMode.END),css_classes=['flat'])
+            b.set_tooltip_text(data['url'])
+            b.connect('clicked',lambda _,item=data:self.select_profile(item))
+            box.append(b)
+        box.append(ui.flat('document-save-symbolic','Save current profile',
+                           lambda *_:(popover.popdown(),self.save_item('profiles'))))
+        box.append(ui.flat('preferences-system-symbolic','Model settings',self.open_settings))
+        popover.set_child(Gtk.ScrolledWindow(child=box,propagate_natural_height=True,
+                          propagate_natural_width=True,max_content_height=310,
+                          hscrollbar_policy=Gtk.PolicyType.NEVER))
 
     def save_item(self,kind):
         try:
@@ -115,6 +211,10 @@ class Agent(Adw.Application):
                     return
                 data = dict(log=self.transcript,history=self.history,provider=self.previous)
             storage.save(kind,data)
+            if kind=='chats':
+                self.refresh_recent()
+            else:
+                self.model_menu(self.models)
             self.status.set_label('Profile saved without API key.' if kind=='profiles' else 'Chat saved locally.')
         except (OSError,ValueError) as exc:
             self.status.set_label(str(exc))
@@ -131,18 +231,10 @@ class Agent(Adw.Application):
 
         def restore(_,kind,data):
             dialog.close()
-            self.clear()
             if kind=='profiles':
-                self.base.set_text(data['url'])
-                self.model.set_text(data['model'])
-                self.settings.set_active(True)
-                self.status.set_label('Profile loaded. Enter a key if needed.')
+                self.select_profile(data)
             else:
-                for title,text in data['log']:
-                    self.add(title,text)
-                self.previous = data['provider']
-                self.history = data['history']
-                self.status.set_label('Chat opened. Check your current workspace before continuing.')
+                self.restore_chat(data)
 
         def remove(button,path,row):
             if button.get_label()!='Delete?':
@@ -151,6 +243,8 @@ class Agent(Adw.Application):
             try:
                 path.unlink(missing_ok=True)
                 box.remove(row)
+                self.refresh_recent()
+                self.model_menu(self.models)
             except OSError:
                 button.set_label('Failed')
 
@@ -196,9 +290,11 @@ class Agent(Adw.Application):
     def clear(self,*_):
         self.transcript = []
         self.policy = dict(local=False,web=False,shell=True)
-        self.history.clear()
-        if hasattr(self,'status'):
-            self.status.set_label('Ready')
+        self.history = []
+        self.status.set_label('')
+        if self.split.get_collapsed():
+            self.split.set_show_sidebar(False)
+        self.entry.editor.grab_focus()
         self.log = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=14)
         self.welcome = Adw.StatusPage(icon_name='io.github.aliasaf_web.Agent',
                     title='What can I help with?',vexpand=True,
@@ -214,7 +310,7 @@ class Agent(Adw.Application):
                 return
             if path and not self.job:
                 self.root = Path(path).resolve()
-                self.folder.get_child().set_label(str(self.root))
+                self.folder_title()
                 self.clear()
                 try:
                     existing = json.loads(CONFIG.read_text()) if CONFIG.is_file() else {}
@@ -228,30 +324,15 @@ class Agent(Adw.Application):
     def add(self,title,text):
         self.transcript.append([title,text])
         self.welcome.set_visible(False)
-        block = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=5)
-        block.append(label(title,'accent' if title=='You' else 'heading'))
-        if title in ('News','Search'):
-            for item in text.split('\n\n'):
-                detail,_,url = item.rpartition('\n')
-                if url.startswith(('https://','http://')):
-                    block.append(label(detail))
-                    link = Gtk.LinkButton(uri=url,label='Open '+str(urlsplit(url).hostname),halign=Gtk.Align.START)
-                    link.set_tooltip_text(url)
-                    block.append(link)
-                else:
-                    block.append(label(item))
-        else:
-            block.append(label(text))
-        copy = Gtk.Button(icon_name='edit-copy-symbolic',tooltip_text='Copy message',
-                          halign=Gtk.Align.START,css_classes=['flat'])
-        copy.connect('clicked',lambda *_:self.win.get_clipboard().set(text))
-        block.append(copy)
-        self.log.append(padded(block,8))
-        def bottom():
-            adj = self.scroll.get_vadjustment()
-            adj.set_value(adj.get_upper()-adj.get_page_size())
+        block = ui.message(title,text)
+        self.log.append(padded(block,6))
+        # Show the beginning of a long response, keeping short replies in view.
+        def reveal():
+            if block is self.log.get_last_child():
+                adj = self.scroll.get_vadjustment()
+                adj.set_value(min(block.get_allocation().y,adj.get_upper()-adj.get_page_size()))
             return False
-        GLib.timeout_add(60,bottom)
+        GLib.timeout_add(60,reveal)
 
     def closing(self,*_):
         if self.job:
@@ -260,19 +341,23 @@ class Agent(Adw.Application):
         return False
 
     def busy(self,state):
-        for widget in (self.controls,self.saved,self.folder,self.new,self.settings,self.base,self.model,self.key,self.entry):
+        for widget in (self.controls,self.side,self.folder,self.new_button,self.settings,self.base,self.model,self.key):
             widget.set_sensitive(not state)
-        self.button.set_icon_name('media-playback-stop-symbolic' if state else 'go-up-symbolic')
-        self.button.set_tooltip_text('Stop' if state else 'Send')
-        self.status.set_label('Working…' if state else 'Ready')
-        if not state:
-            self.entry.grab_focus()
+        self.entry.busy(state)
+        self.status.set_label('Thinking…' if state else '')
+
+    def activity(self,action):
+        names = dict(list='Listing files…',read='Reading file…',find='Finding files…',
+                     info='Checking file details…',mkdir='Creating folder…',create='Creating file…',
+                     shell='Running command…',news='Fetching headlines…',search='Searching the web…')
+        self.status.set_label(names.get(action,'Working…'))
 
     def review(self,task,decision,job,base,root,direct):
         if self.job is not job:
             return
         action = task['action']
         if actions.auto_allowed(task,direct,self.policy):
+            self.activity(action)
             decision.append(True)
             return
         if action=='shell' and not self.policy['shell']:
@@ -311,7 +396,10 @@ class Agent(Adw.Application):
         if action in ('shell','create','mkdir'):
             dialog.set_response_appearance('allow',Adw.ResponseAppearance.DESTRUCTIVE)
         def answered(widget,response):
+            if response=='allow':
+                self.activity(action)
             decision.append(response=='allow')
+        self.status.set_label('Waiting for approval…')
         dialog.connect('response',answered)
         dialog.present(self.win)
 
@@ -363,6 +451,8 @@ class Agent(Adw.Application):
             def update():
                 if self.job is job:
                     self.add(title,text)
+                    if not direct:
+                        self.status.set_label('Thinking…')
             GLib.idle_add(update)
 
         def finish(answer):

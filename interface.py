@@ -1,0 +1,197 @@
+"""Chat widgets for GTK4. All widget access happens on the main thread."""
+import gi
+gi.require_version('Gtk','4.0')
+gi.require_version('Adw','1')
+gi.require_version('Gdk','4.0')
+from gi.repository import Adw, Gtk, Gdk, GLib, Pango
+import presentation as fmt
+
+VERTICAL = Gtk.Orientation.VERTICAL
+START = Gtk.Align.START
+END = Gtk.Align.END
+CSS = """
+.agent-composer {
+  background-color: @card_bg_color;
+  border: 1px solid alpha(currentColor, 0.19);
+  border-radius: 7px;
+  padding: 11px 11px 8px 14px;
+}
+.agent-composer:focus-within { border-color: alpha(@accent_color, 0.8); }
+.agent-composer textview, .agent-composer textview text { background-color: transparent; }
+.agent-composer textview, .agent-hint, .agent-message { font-size: 1.055em; }
+.agent-composer button { border-radius: 6px; }
+.agent-user {
+  background-color: alpha(@accent_bg_color, 0.16);
+  border-radius: 12px 12px 3px 12px;
+  padding: 11px 15px;
+}
+.agent-source { border-radius: 9px; background-color: alpha(currentColor, 0.045); padding: 14px; }
+.agent-source-title { font-size: 1.09em; font-weight: 700; }
+.agent-copy { min-height: 22px; min-width: 22px; padding: 3px; }
+.agent-code { background-color: alpha(currentColor, 0.06); border-radius: 8px; padding: 12px; }
+.agent-sidebar button { padding: 7px 9px; }
+.agent-sidebar .recent { padding: 9px; }
+"""
+
+
+def install_style():
+    provider = Gtk.CssProvider()
+    provider.load_from_string(CSS)
+    Gtk.StyleContext.add_provider_for_display(
+        Gdk.Display.get_default(),provider,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+
+def padded(widget, n=16):
+    for side in ('top','bottom','start','end'):
+        getattr(widget,'set_margin_'+side)(n)
+    return widget
+
+
+def label(text, style=None):
+    w = Gtk.Label(label=text.replace('\x00','�'), xalign=0, wrap=True,
+                  wrap_mode=Pango.WrapMode.WORD_CHAR, selectable=True)
+    if style:
+        w.add_css_class(style)
+    return w
+
+
+def flat(icon, title, callback):
+    b = Gtk.Button(css_classes=['flat'])
+    b.set_child(Adw.ButtonContent(icon_name=icon,label=title))
+    b.connect('clicked',callback)
+    return b
+
+
+def copy_button(text, what='message'):
+    b = Gtk.Button(icon_name='edit-copy-symbolic',tooltip_text='Copy '+what,
+                   css_classes=['flat','agent-copy'],halign=START)
+    def copy(button):
+        button.get_clipboard().set(text)
+        button.set_icon_name('object-select-symbolic')
+        GLib.timeout_add(1400,button.set_icon_name,'edit-copy-symbolic')
+    b.connect('clicked',copy)
+    return b
+
+
+def code_block(text,language):
+    box = Gtk.Box(orientation=VERTICAL,spacing=6,css_classes=['agent-code'])
+    row = Gtk.Box(spacing=8)
+    row.append(Gtk.Label(label=language or 'Code',xalign=0,hexpand=True,
+                         ellipsize=Pango.EllipsizeMode.END,css_classes=['caption-heading']))
+    row.append(copy_button(text,'code'))
+    box.append(row)
+    code = label(text,'monospace')
+    code.set_wrap(False)
+    box.append(Gtk.ScrolledWindow(child=code,propagate_natural_height=True,
+                                 vscrollbar_policy=Gtk.PolicyType.NEVER))
+    return box
+
+
+def message(title,text):
+    block = Gtk.Box(orientation=VERTICAL,spacing=8)
+    copy = copy_button(text)
+    if title=='You':
+        bubble = label(text,'agent-user')
+        bubble.add_css_class('agent-message')
+        bubble.set_max_width_chars(58)
+        bubble.set_halign(END)
+        block.append(bubble)
+        copy.set_halign(END)
+    else:
+        block.append(label(title,'heading'))
+        if title in ('News','Search'):
+            for headline,stamp,summary,url in fmt.stories(text):
+                card = Gtk.Box(orientation=VERTICAL,spacing=6,css_classes=['agent-source'])
+                card.append(label(headline,'agent-source-title'))
+                if stamp:
+                    date = label(stamp,'caption')
+                    date.add_css_class('dim-label')
+                    card.append(date)
+                if summary:
+                    card.append(label(summary,'agent-message'))
+                if url:
+                    link = Gtk.LinkButton(uri=url,label='Open '+fmt.host(url),
+                                          halign=START,tooltip_text=url)
+                    card.append(link)
+                block.append(card)
+        elif title=='Agent':
+            for kind,body,language in fmt.blocks(text):
+                if kind=='code':
+                    block.append(code_block(body,language))
+                else:
+                    part = label('', 'title-4' if kind=='heading' else 'agent-message')
+                    part.set_markup(fmt.inline(body.replace('\x00','�')))
+                    block.append(part)
+        else:
+            block.append(label(text,'agent-message'))
+    block.append(copy)
+    return block
+
+
+class Composer(Gtk.Box):
+    def __init__(self,send,popover):
+        super().__init__(orientation=VERTICAL,spacing=6,css_classes=['agent-composer'])
+        self.editor = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR,accepts_tab=False,
+                                   pixels_inside_wrap=3)
+        self.buffer = self.editor.get_buffer()
+        self.viewport = Gtk.ScrolledWindow(child=self.editor,min_content_height=42,
+                   max_content_height=154,propagate_natural_height=True,
+                   hscrollbar_policy=Gtk.PolicyType.NEVER)
+        overlay = Gtk.Overlay(child=self.viewport)
+        self.hint = Gtk.Label(label='Ask a question or describe a task…',xalign=0,
+                   valign=START,can_target=False,ellipsize=Pango.EllipsizeMode.END,
+                   css_classes=['agent-hint','dim-label'])
+        overlay.add_overlay(self.hint)
+        self.append(overlay)
+        self.buffer.connect('changed',self.changed)
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect('key-pressed',self.key_press,send)
+        self.editor.add_controller(keys)
+        row = Gtk.Box(spacing=8)
+        self.model_name = Gtk.Label(ellipsize=Pango.EllipsizeMode.END,max_width_chars=28)
+        self.picker = Gtk.MenuButton(child=self.model_name,popover=popover,has_frame=False,
+                        direction=Gtk.ArrowType.UP,always_show_arrow=True,tooltip_text='Switch model')
+        row.append(self.picker)
+        row.append(Gtk.Box(hexpand=True))
+        self.button = Gtk.Button(icon_name='go-up-symbolic',css_classes=['suggested-action'],
+                                 tooltip_text='Send (Enter) · New line (Shift+Enter)',sensitive=False)
+        self.button.connect('clicked',send)
+        row.append(self.button)
+        self.append(row)
+
+    def key_press(self,controller,keyval,keycode,state,send):
+        if keyval in (Gdk.KEY_Return,Gdk.KEY_KP_Enter) and not state & Gdk.ModifierType.SHIFT_MASK:
+            if self.get_text().strip():
+                send()
+            return True
+        return False
+
+    def get_text(self):
+        return self.buffer.get_text(*self.buffer.get_bounds(),True)
+
+    def set_text(self,text):
+        self.buffer.set_text(text)
+
+    def changed(self,*_):
+        self.hint.set_visible(not self.buffer.get_char_count())
+        text = self.get_text()
+        self.button.set_sensitive(bool(text.strip()))
+        # Size even when the TextView only reports the size of its viewport.
+        height = 42
+        if text:
+            layout = self.editor.create_pango_layout(text[:4096])
+            layout.set_width(max(100,self.editor.get_width()-6)*Pango.SCALE)
+            layout.set_wrap(Pango.WrapMode.WORD_CHAR)
+            layout.set_spacing(3*Pango.SCALE)
+            height = min(154,max(42,layout.get_pixel_size()[1]+4))
+        self.viewport.set_min_content_height(height)
+
+    def busy(self,state):
+        self.editor.set_sensitive(not state)
+        self.picker.set_sensitive(not state)
+        self.button.set_sensitive(state or bool(self.get_text().strip()))
+        self.button.set_icon_name('media-playback-stop-symbolic' if state else 'go-up-symbolic')
+        self.button.set_tooltip_text('Stop' if state else 'Send (Enter) · New line (Shift+Enter)')
+        if not state:
+            self.editor.grab_focus()

@@ -4,10 +4,10 @@ A GTK4 and Libadwaita desktop assistant. Use your own Ollama installation or an 
 
 ## Install
 
-Download [aliasaf-agent_0.2.1_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_0.2.1_all.deb) and run these commands from the download folder.
+Download [aliasaf-agent_0.3.0_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_0.3.0_all.deb) and run these commands from the download folder.
 
 ```sh
-sudo apt install ./aliasaf-agent_0.2.1_all.deb
+sudo apt install ./aliasaf-agent_0.3.0_all.deb
 aliasaf-agent
 ```
 
@@ -20,7 +20,15 @@ You can also open **Agent** from the applications menu.
 * Choose a local folder, preferably an empty test folder. Try **Create a file called hello.txt containing Hello Debian, then read it back**. Review each proposed action. Cancel ends the task.
 * A new conversation or a folder change clears chat history. Each request permits up to eight actions. Models must follow the JSON instructions to take actions. Some models may just reply with text.
 
-## Tools in 0.2.1
+## Chat interface in 0.3.0
+
+- The rectangular writing box expands as you type. Press **Enter** to send and **Shift+Enter** to insert a line break. Long drafts scroll inside the box. The send button becomes Stop during a request.
+- Choose the model name inside the writing box to switch saved profiles, save the current one or open model settings. Changing providers clears the API key and keeps the previous provider’s history out of the next request.
+- Toggle the sidebar with the top left button. Search checks the full text of saved chats. Use **Chats and profiles** to save or manage them. Saving stays optional.
+- Select the folder name in the header to change workspace. Hover for its full path.
+- Your messages appear on the right. Agent replies support basic Markdown headings, bold, lists, web links, inline code and fenced code with a separate copy button. News cards keep the source link and show timestamps and descriptions when supplied.
+
+## Tools
 
 Use the same input for everything. Try **Tell me what is in my Downloads folder**, **Find my PDF files**, **Search the web for Debian**, or **Tell me the latest news**. Agent recognises common requests and selects the tool automatically. These direct actions work without a model. They do not enter model history. Copy a result into a prompt if you want to share it with your model.
 
@@ -38,7 +46,7 @@ Use the same input for everything. Try **Tell me what is in my Downloads folder*
 
 For direct listing and info, the names Downloads, Documents, Desktop, Pictures, Music and Videos refer to your desktop folders. Use `./Downloads` for a subfolder of the workspace. Other direct file commands stay in the selected workspace. Other requests go to your model, which can also request tools. The shortcuts above still work if your phrasing is missed. News includes source links and publication times when available. Feeds can be delayed or unavailable.
 
-Use the top left open button to save, reopen or delete chat snapshots and model profiles. **Save chats only when you want to keep the visible results.** Snapshots are plain text JSON stored with user-only permissions in `~/.local/share/aliasaf-agent` by default. Loading an item replaces the current conversation. Reopening a chat keeps the current workspace. Use the original provider URL to continue its model history. API keys entered in settings remain in memory only.
+Use **Chats and profiles** in the sidebar to save, reopen or delete chat snapshots and model profiles. **Save chats only when you want to keep the visible results.** Snapshots are plain text JSON stored with user-only permissions in `~/.local/share/aliasaf-agent` by default. Loading an item replaces the current conversation. Reopening a chat keeps the current workspace. Use the original provider URL to continue its model history. API keys entered in settings remain in memory only.
 
 Open the top right **Tools and approvals** menu to allow repeated direct listings or direct searches for this chat. Both start off. You can disable terminal requests there too. A new chat or workspace resets these options. Model-requested actions still require individual review. Provider errors 502, 503 and 504 trigger at most two retries of the model call. Completed actions are not replayed by the retry.
 
@@ -53,7 +61,7 @@ For model-backed tasks, prompts, recent model conversation and approved action r
 ```sh
 python3 -m unittest -v
 sh build.sh
-sudo apt install ./aliasaf-agent_0.2.1_all.deb
+sudo apt install ./aliasaf-agent_0.3.0_all.deb
 ```
 
 To smoke test the installed app with a simulated provider, install xvfb, xauth and dbus-x11 and run `GTK_A11Y=none timeout 30s xvfb-run -a dbus-run-session -- python3 smoke.py`. Remove the app with `sudo apt remove aliasaf-agent`. Settings remain in `~/.config/aliasaf-agent/` by default.
