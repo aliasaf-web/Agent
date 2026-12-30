@@ -27,4 +27,21 @@ with tempfile.TemporaryDirectory() as tmp:
             dialog.force_close()
             approved = True
     assert approved and agent.history[-1]['content']=='Finished'
+    agent.clear()
+    agent.policy['local'] = True
+    downloads = Path(tmp)/'Downloads'
+    downloads.mkdir()
+    (downloads/'demo').mkdir()
+    agent.places['Downloads'] = downloads
+    agent.entry.set_text('tell me what is in my downloads folder')
+    agent.send()
+    while agent.job:
+        context.iteration(True)
+    assert 'demo' in agent.transcript[-1][1]
+    assert not agent.history
+    app.storage.DATA = Path(tmp)
+    agent.save_item('chats')
+    assert list(app.storage.items('chats'))
+    agent.clear()
+    assert not agent.policy['local']
     agent.win.close()
