@@ -1,0 +1,18 @@
+name: Debian 13
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: debian:13
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          apt-get update
+          apt-get install -y python3 xvfb xauth dbus-x11 desktop-file-utils
+          python3 -m unittest -v
+          desktop-file-validate agent.desktop
+          sh build.sh
+          apt-get install -y ./*.deb
+          GTK_A11Y=none GSK_RENDERER=cairo timeout 30s xvfb-run -a dbus-run-session -- python3 smoke.py

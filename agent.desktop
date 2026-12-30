@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Agent
+Comment=Chat with a model and review desktop actions
+Exec=aliasaf-agent
+Icon=io.github.aliasaf_web.Agent
+Terminal=false
+Categories=Utility;GTK;
+Keywords=AI;Assistant;Ollama;

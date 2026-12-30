@@ -1,0 +1,76 @@
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+import engine as e
+
+
+class Test(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.stop = threading.Event()
+
+    def act(self, **kw):
+        return e.perform(kw,self.root,self.stop)
+
+    def test_loop(self):
+        calls = []
+        answers = iter(['{"action":"create","path":"a","content":"abc"}',
+                        '{"action":"read","path":"a"}','Done'])
+        def ask(messages):
+            calls.append(messages[-1]['content'])
+            return next(answers)
+        result = e.run(ask,[],self.root,lambda t:True,lambda *_:None,self.stop)
+        self.assertEqual(result,'Done')
+        self.assertIn('abc',calls[-1])
+        with self.assertRaises(FileExistsError):
+            self.act(action='create',path='a',content='new')
+        self.assertEqual(self.act(action='list',path='.'),'a')
+
+    def test_denied(self):
+        e.run(lambda _: '{"action":"shell","command":"touch a"}',[],self.root,
+              lambda _:False,lambda *_:None,self.stop)
+        self.assertFalse((self.root/'a').exists())
+
+    def test_escape(self):
+        (self.root/'outside').symlink_to(self.root.parent)
+        for path in ('../a','outside/a','/etc/hosts'):
+            with self.assertRaises(ValueError):
+                self.act(action='read',path=path)
+
+    def test_stop(self):
+        self.stop.set()
+        self.assertIsNone(e.run(None,[],self.root,None,None,self.stop))
+
+    def test_budget(self):
+        with self.assertRaisesRegex(ValueError,'Eight'):
+            e.run(lambda _: '{"action":"list","path":"."}',[],self.root,
+                  lambda _:True,lambda *_:None,self.stop)
+
+    def test_command(self):
+        self.assertEqual(self.act(action='shell',command='printf ok'),'Exit 0\nok')
+        self.assertIn('limit',self.act(action='shell',command='yes'))
+
+    def test_reject(self):
+        for value in ('{"action":"remove"}','{"action":"read","path":12}'):
+            with self.assertRaises(ValueError):
+                e.parse(value)
+        with self.assertRaises(ValueError):
+            e.chat('http://example.org','m','key',[])
+
+    def test_provider(self):
+        with patch('engine.build_opener') as op:
+            req = op.return_value.open
+            req.return_value.__enter__.return_value.read.return_value = b'{"choices":[{"message":{"content":"Hello"}}]}'
+            self.assertEqual(e.chat('http://localhost:11434/v1','test','abc',[]),'Hello')
+            request = req.call_args.args[0]
+            self.assertEqual(request.full_url,'http://localhost:11434/v1/chat/completions')
+            self.assertEqual(request.get_header('Authorization'),'Bearer abc')
+
+    def test_search(self):
+        p = e.Results()
+        p.feed('<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org">A <b>link</b></a>')
+        self.assertEqual(p.items,[['https://example.org','A link']])
