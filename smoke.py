@@ -21,8 +21,15 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not agent.entry.button.get_sensitive()
     agent.split.set_show_sidebar(False)
     agent.split.set_show_sidebar(True)
-    agent.save_item('profiles')
-    assert list(app.storage.items('profiles'))
+    local = agent.catalog.providers['local']
+    local.update(enabled=True,models=['test'])
+    agent.catalog.select(['local','test'])
+    agent.model_title()
+    agent.models.render()
+    assert agent.entry.model_name.get_label()=='test'
+    editor = app.provider_ui.Editor(agent)
+    assert editor.dialog.get_title()=='Provider Settings'
+    editor.dialog.force_close()
     agent.root = Path(tmp)
     answers = iter(['{"action":"list","path":"."}', 'Finished'])
     app.engine.chat = lambda *_: next(answers)
@@ -52,7 +59,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'demo' in agent.transcript[-1][1]
     assert not agent.history
     app.storage.DATA = Path(tmp)
-    agent.save_item('chats')
+    agent.save_chat()
     assert list(app.storage.items('chats'))
     agent.search.set_text('demo')
     agent.filter_recents()

@@ -13,6 +13,8 @@ from urllib.parse import urlsplit
 import engine
 import actions
 import storage
+import providers as pv
+import provider_ui
 import presentation as fmt
 import interface as ui
 from interface import label, padded
@@ -33,6 +35,8 @@ class Agent(Adw.Application):
                 saved = {}
         except (OSError, ValueError):
             saved = {}
+        self.catalog = pv.Catalogue(saved,(d for _,_,d in storage.items('profiles')))
+        self.keys = pv.Keyring()
         self.previous = ''
         self.root = Path.home().resolve()
         if isinstance(saved.get('folder'),str) and Path(saved['folder']).is_absolute() and Path(saved['folder']).is_dir():
@@ -71,21 +75,12 @@ class Agent(Adw.Application):
         self.controls = Gtk.Button(icon_name='view-more-symbolic',tooltip_text='Tools and approvals')
         self.controls.connect('clicked',self.preferences)
         bar.pack_end(self.controls)
-        self.settings = Gtk.ToggleButton(icon_name='preferences-system-symbolic',
-                                         tooltip_text='Model settings', active=not saved.get('model'))
+        self.settings = Gtk.Button(icon_name='preferences-system-symbolic',tooltip_text='Provider Settings')
+        self.settings.connect('clicked',self.open_settings)
         bar.pack_end(self.settings)
         view.add_top_bar(bar)
         body = Gtk.Box(orientation=ui.VERTICAL,spacing=10)
         view.set_content(Adw.Clamp(maximum_size=800,child=padded(body,16)))
-        group = Adw.PreferencesGroup()
-        self.base = Adw.EntryRow(title='API base URL',text=saved.get('url','http://localhost:11434/v1'))
-        self.model = Adw.EntryRow(title='Model',text=saved.get('model','llama3.2'))
-        self.key = Adw.PasswordEntryRow(title='API key · optional, this session only')
-        self.base.connect('changed',lambda *_:self.key.set_text(''))
-        for row in (self.base,self.model,self.key):
-            group.add(row)
-        self.settings.bind_property('active',group,'visible',2)
-        body.append(group)
         self.scroll = Gtk.ScrolledWindow(vexpand=True,hscrollbar_policy=Gtk.PolicyType.NEVER)
         body.append(self.scroll)
         self.status = Gtk.Label(xalign=0,css_classes=['dim-label','caption'],
@@ -93,11 +88,9 @@ class Agent(Adw.Application):
         self.status.connect('notify::label',lambda w,_:w.set_visible(bool(w.get_label())))
         self.status.set_visible(False)
         body.append(self.status)
-        self.models = Gtk.Popover()
-        self.model_menu(self.models)
+        self.models = provider_ui.Picker(self)
         self.entry = ui.Composer(self.send,self.models)
         body.append(self.entry)
-        self.model.connect('changed',self.model_title)
         self.model_title()
         self.sidebar()
         self.clear()
@@ -124,9 +117,9 @@ class Agent(Adw.Application):
         self.recent_scroll = Gtk.ScrolledWindow(vexpand=True,hscrollbar_policy=Gtk.PolicyType.NEVER)
         side.append(self.recent_scroll)
         side.append(Gtk.Separator())
-        self.saved = ui.flat('document-open-symbolic','Chats and profiles',self.library)
+        self.saved = ui.flat('document-open-symbolic','Chat history',self.library)
         side.append(self.saved)
-        side.append(ui.flat('preferences-system-symbolic','Model settings',self.open_settings))
+        side.append(ui.flat('preferences-system-symbolic','Provider Settings',self.open_settings))
         self.side = side
         self.refresh_recent()
 
@@ -152,7 +145,7 @@ class Agent(Adw.Application):
             visible = fmt.matches(log,query)
             button.set_visible(visible)
             any_visible |= visible
-        self.empty.set_label('No matches' if query else 'Save a chat in Chats and profiles to see it here.')
+        self.empty.set_label('No matches' if query else 'Save a chat in Chat history to see it here.')
         self.empty.set_visible(not any_visible)
 
     def restore_chat(self,data):
@@ -167,74 +160,68 @@ class Agent(Adw.Application):
         self.models.popdown()
         if self.split.get_collapsed():
             self.split.set_show_sidebar(False)
-        self.settings.set_active(True)
-        self.model.grab_focus()
+        provider_ui.Editor(self)
 
-    def model_title(self,*_):
-        name = self.model.get_text().strip()
-        self.entry.model_name.set_label(name or 'Choose model')
-        self.entry.picker.set_tooltip_text('Switch model · '+name)
-
-    def select_profile(self,data):
-        self.models.popdown()
-        if self.base.get_text().strip() != data['url']:
-            self.base.set_text(data['url'])
-            self.settings.set_active(True)
-            self.status.set_label('Provider changed. Enter a key if needed. Your next model request starts a new chat.')
-        self.model.set_text(data['model'])
-        self.entry.editor.grab_focus()
-
-    def model_menu(self,popover):
-        box = Gtk.Box(orientation=ui.VERTICAL,spacing=4)
-        box.append(padded(label('Saved models','heading'),6))
-        for _,_,data in storage.items('profiles'):
-            caption = data['model']+' · '+str(urlsplit(data['url']).hostname)
-            b = Gtk.Button(child=Gtk.Label(label=caption,xalign=0,max_width_chars=32,
-                                ellipsize=Pango.EllipsizeMode.END),css_classes=['flat'])
-            b.set_tooltip_text(data['url'])
-            b.connect('clicked',lambda _,item=data:self.select_profile(item))
-            box.append(b)
-        box.append(ui.flat('document-save-symbolic','Save current profile',
-                           lambda *_:(popover.popdown(),self.save_item('profiles'))))
-        box.append(ui.flat('preferences-system-symbolic','Model settings',self.open_settings))
-        popover.set_child(Gtk.ScrolledWindow(child=box,propagate_natural_height=True,
-                          propagate_natural_width=True,max_content_height=310,
-                          hscrollbar_policy=Gtk.PolicyType.NEVER))
-
-    def save_item(self,kind):
+    def persist(self):
         try:
-            if kind == 'profiles':
-                data = storage.profile(self.base.get_text().strip(),self.model.get_text().strip())
-            else:
-                if not self.transcript:
-                    self.status.set_label('Start a chat before saving.')
-                    return
-                data = dict(log=self.transcript,history=self.history,provider=self.previous)
-            storage.save(kind,data)
-            if kind=='chats':
-                self.refresh_recent()
-            else:
-                self.model_menu(self.models)
-            self.status.set_label('Profile saved without API key.' if kind=='profiles' else 'Chat saved locally.')
-        except (OSError,ValueError) as exc:
-            self.status.set_label(str(exc))
+            self.catalog.save(CONFIG,self.root)
+            return True
+        except OSError:
+            self.status.set_label('Unable to save provider settings.')
+            return False
+
+    def model_title(self):
+        self.catalog.reconcile()
+        if self.catalog.active:
+            pid,model = self.catalog.active
+            title = pv.name(self.catalog.providers[pid])+' · '+model
+        else:
+            model,title = 'Choose model','Choose a model or open Provider Settings'
+        self.entry.model_name.set_label(model)
+        self.entry.picker.set_tooltip_text(title)
+
+    def confirm_history(self,provider):
+        dest = pv.identity(provider)
+        dialog = Adw.AlertDialog.new('Share previous messages?',
+            'Send recent model conversation to '+pv.name(provider)+' at '+provider['url']+
+            '? Direct local results are excluded. Start fresh to send only your new message.')
+        for action,title in [('cancel','Cancel'),('fresh','Start fresh'),('share','Share history')]:
+            dialog.add_response(action,title)
+        dialog.set_close_response('cancel')
+        dialog.set_default_response('cancel')
+        def respond(_,response):
+            if response=='fresh':
+                self.clear()
+                self.send()
+            elif response=='share':
+                self.send(share_with=dest)
+        dialog.connect('response',respond)
+        dialog.present(self.win)
+
+    def save_chat(self,*_):
+        if not self.transcript:
+            self.status.set_label('Start a chat before saving.')
+            return
+        try:
+            storage.save('chats',dict(log=self.transcript,history=self.history,provider=self.previous))
+            self.refresh_recent()
+            self.status.set_label('Chat saved locally.')
+        except (OSError,ValueError):
+            self.status.set_label('Could not save chat.')
 
     def library(self,*_):
-        dialog = Adw.Dialog(title='Saved chats and profiles',content_width=520,content_height=510)
+        dialog = Adw.Dialog(title='Chat history',content_width=520,content_height=510)
         view = Adw.ToolbarView()
         view.add_top_bar(Adw.HeaderBar())
         dialog.set_child(view)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10)
         view.set_content(Gtk.ScrolledWindow(child=padded(box),vexpand=True,
                                             hscrollbar_policy=Gtk.PolicyType.NEVER))
-        box.append(label('Chat snapshots include visible file and command results. They are stored locally as plain text. Profiles exclude keys.','dim-label'))
+        box.append(label('Saved chats include visible file and command results. They are stored locally as plain text.','dim-label'))
 
-        def restore(_,kind,data):
+        def restore(_,data):
             dialog.close()
-            if kind=='profiles':
-                self.select_profile(data)
-            else:
-                self.restore_chat(data)
+            self.restore_chat(data)
 
         def remove(button,path,row):
             if button.get_label()!='Delete?':
@@ -244,25 +231,23 @@ class Agent(Adw.Application):
                 path.unlink(missing_ok=True)
                 box.remove(row)
                 self.refresh_recent()
-                self.model_menu(self.models)
             except OSError:
                 button.set_label('Failed')
 
-        for kind,title in [('chats','Save current chat'),('profiles','Save model profile')]:
-            save = Gtk.Button(label=title)
-            save.connect('clicked',lambda _,k=kind:(dialog.close(),self.save_item(k)))
-            box.append(save)
-            for path,summary,data in storage.items(kind):
-                row = Gtk.Box(spacing=6)
-                caption = path.stem[6:8]+'/'+path.stem[4:6]+'  '+path.stem[9:11]+':'+path.stem[11:13]+'   '+summary
-                open_item = Gtk.Button(hexpand=True,child=Gtk.Label(label=caption,xalign=0,
-                                       ellipsize=Pango.EllipsizeMode.END))
-                open_item.connect('clicked',restore,kind,data)
-                row.append(open_item)
-                delete = Gtk.Button(label='Delete')
-                delete.connect('clicked',remove,path,row)
-                row.append(delete)
-                box.append(row)
+        save = Gtk.Button(label='Save current chat')
+        save.connect('clicked',lambda _:(dialog.close(),self.save_chat()))
+        box.append(save)
+        for path,summary,data in storage.items('chats'):
+            row = Gtk.Box(spacing=6)
+            caption = path.stem[6:8]+'/'+path.stem[4:6]+'  '+path.stem[9:11]+':'+path.stem[11:13]+'   '+summary
+            open_item = Gtk.Button(hexpand=True,child=Gtk.Label(label=caption,xalign=0,
+                                    ellipsize=Pango.EllipsizeMode.END))
+            open_item.connect('clicked',restore,data)
+            row.append(open_item)
+            delete = Gtk.Button(label='Delete')
+            delete.connect('clicked',remove,path,row)
+            row.append(delete)
+            box.append(row)
         dialog.present(self.win)
 
     def preferences(self,*_):
@@ -312,13 +297,8 @@ class Agent(Adw.Application):
                 self.root = Path(path).resolve()
                 self.folder_title()
                 self.clear()
-                try:
-                    existing = json.loads(CONFIG.read_text()) if CONFIG.is_file() else {}
-                    existing['folder'] = str(self.root)
-                    CONFIG.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
-                    CONFIG.write_text(json.dumps(existing))
-                except (OSError,ValueError,TypeError):
-                    self.status.set_label('Could not remember the selected workspace.')
+                self.persist()
+
         Gtk.FileDialog(title='Choose a local workspace').select_folder(self.win,None,selected)
 
     def add(self,title,text):
@@ -341,7 +321,7 @@ class Agent(Adw.Application):
         return False
 
     def busy(self,state):
-        for widget in (self.controls,self.side,self.folder,self.new_button,self.settings,self.base,self.model,self.key):
+        for widget in (self.controls,self.side,self.folder,self.new_button,self.settings):
             widget.set_sensitive(not state)
         self.entry.busy(state)
         self.status.set_label('Thinking…' if state else '')
@@ -403,7 +383,7 @@ class Agent(Adw.Application):
         dialog.connect('response',answered)
         dialog.present(self.win)
 
-    def send(self,*_):
+    def send(self,*_,share_with=None):
         if self.job:
             self.closing()
             self.busy(False)
@@ -412,7 +392,7 @@ class Agent(Adw.Application):
         prompt = self.entry.get_text().strip()
         if not prompt:
             return
-        base,model,key = [row.get_text().strip() for row in (self.base,self.model,self.key)]
+        base = ''
         try:
             task = actions.direct(prompt)
             if task:
@@ -421,17 +401,21 @@ class Agent(Adw.Application):
                     task['path'] = str(actions.local_folder(task,root))
             else:
                 root = self.root
-                profile = storage.profile(base,model)
-                if self.history and base != self.previous:
-                    self.clear()
-                self.previous = base
-                CONFIG.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
-                CONFIG.write_text(json.dumps(dict(profile,folder=str(root))))
-        except ValueError as exc:
+                if not self.catalog.valid(self.catalog.active):
+                    self.status.set_label('Choose a model in the writing box or enable a provider in Provider Settings.')
+                    self.entry.picker.popup()
+                    return
+                pid,model = self.catalog.active
+                provider = self.catalog.providers[pid]
+                base = provider['url']
+                if pv.needs_consent(self.history,self.previous,provider) and share_with!=pv.identity(provider):
+                    self.confirm_history(provider)
+                    return
+                self.catalog.select([pid,model])
+                self.persist()
+        except (ValueError,OSError) as exc:
             self.status.set_label(str(exc))
             return
-        except OSError:
-            self.add('Settings','Unable to save model settings.')
         self.entry.set_text('')
         self.add('You',prompt)
         self.job = job = threading.Event()
@@ -458,6 +442,7 @@ class Agent(Adw.Application):
         def finish(answer):
             if self.job is job:
                 if answer:
+                    self.previous = pv.identity(provider)
                     self.history = (history+[dict(role='assistant',content=answer)])[-10:]
                 self.job = None
                 self.busy(False)
@@ -475,14 +460,16 @@ class Agent(Adw.Application):
                     else:
                         show(task['action'].title(),engine.perform(task,root,job)[:engine.LIMIT])
                     return
-                answer = engine.run(lambda m:engine.chat(base,model,key,m),history,root,approve,show,job)
+                key = self.keys.read(provider)
+                if not job.is_set():
+                    answer = engine.run(lambda m:pv.chat(provider,model,key,m),history,root,approve,show,job)
             except HTTPError as e:
                 if direct:
                     show('Source unavailable',f'HTTP {e.code}. Try another source or search term.')
                 else:
                     show('Provider error',engine.provider_error(e.code))
             except URLError:
-                show('Connection failed','The search service could not be reached.' if direct else 'Check model settings. For local use, start Ollama and install the selected model.')
+                show('Connection failed','The search service could not be reached.' if direct else 'Check Provider Settings. For local use, start Ollama and install the selected model.')
             except Exception as e:
                 show('Request failed',str(e))
             finally:
