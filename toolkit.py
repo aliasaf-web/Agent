@@ -43,6 +43,9 @@ SPECS = {
     'previous_result': ('Get the preceding private result when needed for the current follow-up. Requires consent.', {}),
 }
 FIELDS = {name:set(fields) for name,(_,fields) in SPECS.items()}
+# A field a model may leave out. Omitting it takes the careful reading: a shell
+# command without `write` may change files, so it is reviewed.
+OPTIONAL = {'shell':{'write'}}
 
 
 def external():
@@ -61,7 +64,8 @@ def schema(name):
     """The advertised input schema. Built-ins are flat strings; external tools keep theirs."""
     if name in SPECS:
         description,fields = SPECS[name]
-        return description,dict(type='object',additionalProperties=False,required=list(fields),
+        required = [k for k in fields if k not in OPTIONAL.get(name,set())]
+        return description,dict(type='object',additionalProperties=False,required=required,
                                 properties={k:dict(type='string',description=v) for k,v in fields.items()})
     found = external().get(name)
     if found is None:
@@ -116,9 +120,10 @@ def validate(task):
             raise ToolError(str(exc)) from None
     if not all(isinstance(v,str) and '\x00' not in v for v in task.values()):
         raise ToolError('Invalid action arguments')
-    if set(task) != FIELDS[name] | {'action'}:
+    optional = OPTIONAL.get(name,set())
+    if not FIELDS[name]-optional <= set(task)-{'action'} or set(task)-{'action'}-optional - FIELDS[name]:
         raise ToolError('Unsupported action or arguments')
-    if any(not task[k].strip() for k in FIELDS[name] if k not in ('content','new')
+    if any(not task[k].strip() for k in FIELDS[name]-optional if k not in ('content','new')
            and not (name in ('news','logs') and k=='query')):
         raise ToolError('A required argument is empty.')
     return task

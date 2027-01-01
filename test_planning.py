@@ -15,6 +15,7 @@ import permissions
 import planning
 import providers
 import toolkit
+import toolkit
 
 REQUEST = 'install light video player on my pc'
 INSTALLERS = ('apt-get install -y mpv','dnf install -y mpv','pacman -S --noconfirm mpv',
@@ -105,6 +106,16 @@ class Planning(unittest.TestCase):
         self.assertGreater(budget,60)
         self.assertFalse(plain[3])
         self.assertEqual(plain[2],30)
+
+    def test_a_command_without_the_write_flag_may_change_files(self):
+        task = toolkit.validate(dict(action='shell',command='abc-tool --list'))
+        self.assertTrue(permissions.changes(task))
+        read = toolkit.validate(dict(action='shell',command='abc-tool --list',write='false'))
+        self.assertFalse(permissions.changes(read))
+        for bad in (dict(action='shell',write='false'),
+                    dict(action='shell',command='ls',mode='silent')):
+            with self.subTest(bad=bad), self.assertRaises(toolkit.ToolError):
+                toolkit.validate(bad)
 
     def test_a_command_that_raises_polkit_itself_is_not_sandboxed(self):
         with patch.object(engine.sandbox,'wrap') as wrap:
