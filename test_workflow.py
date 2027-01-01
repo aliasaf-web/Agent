@@ -170,7 +170,7 @@ class Workflow(unittest.TestCase):
                         toolkit.decode(native(('page',dict(url='https://example.org/a')))),
                         'See [the article](https://example.org/a).'])
         answer = self.launch('Research the question',lambda m:next(replies))
-        read.assert_called_once_with('https://example.org/a')
+        read.assert_called_once_with('https://example.org/a',self.stop)
         self.assertIn('https://example.org/a',answer)
         saved = conversation.remember([dict(role='user',content='Find sources')],answer,self.receipts)
         messages = conversation.messages(saved+[dict(role='user',content='Compare the first two')])

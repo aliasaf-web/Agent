@@ -15,6 +15,7 @@ import webpage
 import research
 import facts
 import software
+import sandbox
 import planning
 from planning import intent
 import os
@@ -160,7 +161,9 @@ def search(query):
 def shell(command, root, stop):
     env = {k:os.environ[k] for k in ('HOME','LANG','USER') if k in os.environ}
     env['PATH'] = '/usr/bin:/bin'
-    with subprocess.Popen(['/bin/sh','-c',command], cwd=root, env=env,
+    # Confine the command when this system can. The reviewed command is unchanged.
+    args = sandbox.wrap(['/bin/sh','-c',command],root) or ['/bin/sh','-c',command]
+    with subprocess.Popen(args, cwd=root, env=env,
                           start_new_session=True, stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
         end = time.monotonic()+30
@@ -230,9 +233,9 @@ def failure(exc,root):
 def perform(task, root, stop,automatic=False):
     action = task['action']
     if action=='page':
-        return webpage.read(task['url'])
+        return webpage.read(task['url'],stop)
     if action=='system_info':
-        return facts.describe()
+        return facts.describe()+'\nShell sandbox: '+(sandbox.name() or 'none detected')
     if action=='package_search':
         return packages.search(task['query'])
     if action=='package_status':

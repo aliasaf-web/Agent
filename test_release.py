@@ -204,3 +204,15 @@ class Release(unittest.TestCase):
         with patch.dict(sys.modules,{'PIL':None}):
             with self.assertRaisesRegex(ValueError,'python3-pil'):
                 attachments.Item.pasted('sample.png',b'')
+
+
+class VersionFile(unittest.TestCase):
+    def test_a_missing_or_empty_version_file_does_not_stop_the_app(self):
+        with tempfile.TemporaryDirectory() as folder:
+            missing = Path(folder)/'VERSION'
+            self.assertEqual(runtime.read_version(missing),runtime.UNKNOWN_VERSION)
+            missing.write_text('\n')
+            self.assertEqual(runtime.read_version(missing),runtime.UNKNOWN_VERSION)
+            missing.write_text('9.9.9\n')
+            self.assertEqual(runtime.read_version(missing),'9.9.9')
+        self.assertNotEqual(runtime.VERSION,'')

@@ -7,6 +7,10 @@
 - Offer installation only where a supported local package manager exists.
 - Give the model every capability the machine has and let permissions decide, not phrasing.
 - Review changes that follow a request for advice instead of hiding the tools.
+- Confine reviewed shell commands with bubblewrap when the system provides it.
+- Stop a page read on Stop and after a wall-clock deadline.
+- Accept compatible providers that answer with plain text instead of a block list.
+- Start even when the version file is missing.
 
 ## 1.2.1 · 1 January 2027
 

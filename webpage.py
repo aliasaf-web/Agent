@@ -6,9 +6,14 @@ from http.client import HTTPSConnection
 import ipaddress
 import socket
 import ssl
+import time
 from urllib.parse import urlsplit, urlunsplit, urljoin
 
 MAX_PAGE = 1_500_000
+CHUNK = 65536
+DEADLINE = 20
+STOPPED = 'Reading stopped.'
+TOO_SLOW = 'The page took too long to arrive.'
 
 
 class Text(HTMLParser):
@@ -116,9 +121,63 @@ class PublicConnection(HTTPSConnection):
         raise OSError('Could not reach this page.')
 
 
-def read(url):
+def remaining(end):
+    """One wall-clock budget for the whole read, not one timeout per socket call."""
+    left = end-time.monotonic()
+    if left<=0:
+        raise ValueError(TOO_SLOW)
+    return left
+
+
+def arm(response,seconds):
+    """Keep the socket timeout inside the remaining budget when we can reach it."""
+    sock = getattr(response,'fp',None)
+    sock = getattr(sock,'raw',None) if sock is not None else None
+    for candidate in (getattr(sock,'_sock',None),getattr(sock,'sock',None)):
+        try:
+            candidate.settimeout(seconds)
+            return
+        except (AttributeError,OSError):
+            continue
+
+
+def body(response,stop,end):
+    """Read at most MAX_PAGE bytes. A trickling server cannot hold the request open."""
+    raw = bytearray()
+    stream = getattr(response,'read1',None)
+    while True:
+        if stop is not None and stop.is_set():
+            raise ValueError(STOPPED)
+        arm(response,min(12.0,remaining(end)))
+        try:
+            block = stream(CHUNK) if stream else None
+        except (TimeoutError,socket.timeout):
+            raise ValueError(TOO_SLOW) from None
+        if not isinstance(block,(bytes,bytearray)):
+            # No incremental reader (or a stub): keep the single-shot contract.
+            stream = None
+            try:
+                raw.extend(response.read(MAX_PAGE+1))
+            except (TimeoutError,socket.timeout):
+                raise ValueError(TOO_SLOW) from None
+            if stop is not None and stop.is_set():
+                raise ValueError(STOPPED)
+            if len(raw)>MAX_PAGE:
+                raise ValueError('This page is too large to read.')
+            return bytes(raw)
+        if stop is not None and stop.is_set():
+            raise ValueError(STOPPED)
+        if not block:
+            return bytes(raw)
+        raw.extend(block)
+        if len(raw)>MAX_PAGE:
+            raise ValueError('This page is too large to read.')
+
+
+def read(url,stop=None,deadline=DEADLINE):
     host,target = address(url)
-    conn = PublicConnection(host,timeout=12)
+    end = time.monotonic()+deadline
+    conn = PublicConnection(host,timeout=min(12,deadline))
     try:
         conn.request('GET',target,headers={'Accept':'text/html, text/plain','User-Agent':runtime.USER_AGENT})
         response = conn.getresponse()
@@ -130,17 +189,15 @@ def read(url):
         kind = response.headers.get_content_type()
         if kind not in ('text/plain','text/html','application/xhtml+xml'):
             raise ValueError('Only text and HTML pages are supported.')
-        raw = response.read(MAX_PAGE+1)
-        if len(raw)>MAX_PAGE:
-            raise ValueError('This page is too large to read.')
-        body = raw.decode(response.headers.get_content_charset() or 'utf-8',errors='replace')
+        raw = body(response,stop,end)
+        body_text = raw.decode(response.headers.get_content_charset() or 'utf-8',errors='replace')
     finally:
         conn.close()
     if kind!='text/plain':
         parser = Text(url)
-        parser.feed(body)
+        parser.feed(body_text)
         parser.close()
-        body = parser.text()
-    if not body.strip():
+        body_text = parser.text()
+    if not body_text.strip():
         raise ValueError('No readable text was returned.')
-    return url+'\n'+body.strip()
+    return url+'\n'+body_text.strip()

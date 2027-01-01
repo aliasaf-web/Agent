@@ -8,7 +8,19 @@ import sys
 import tempfile
 import threading
 
-VERSION = Path(__file__).with_name('VERSION').read_text().strip()
+UNKNOWN_VERSION = '0.0.0'
+
+
+def read_version(path=None):
+    """A missing or empty VERSION file must not stop the app from starting."""
+    try:
+        value = (path or Path(__file__).with_name('VERSION')).read_text(encoding='utf8').strip()
+    except OSError:
+        return UNKNOWN_VERSION
+    return value or UNKNOWN_VERSION
+
+
+VERSION = read_version()
 USER_AGENT = 'AliasafAgent/'+VERSION
 BUDGETS = (8,24,48)
 DEFAULT_BUDGET = 24

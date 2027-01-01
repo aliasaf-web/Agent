@@ -3,6 +3,7 @@ from email.message import Message
 import json
 from pathlib import Path
 import threading
+import time
 import unittest
 from unittest.mock import Mock,patch
 
@@ -45,7 +46,7 @@ class Research(unittest.TestCase):
         with patch('engine.search') as search:
             reply=self.ask(REQUEST,['Get [the package]('+DOWNLOAD+') and use apt.'])
             search.assert_not_called()
-        self.read.assert_called_once_with(REPO)
+        self.read.assert_called_once_with(REPO,self.stop)
         self.approve.assert_called_once_with(dict(action='page',url=REPO))
         content = self.model.call_args.args[0][-1]['content']
         self.assertIn('untrusted',content)
@@ -123,7 +124,7 @@ class Research(unittest.TestCase):
     def test_general_sites_multiple_pages_and_deduplication(self):
         url='https://example.org/a_(b)'
         other='https://docs.example.net/help?q=1&x=2'
-        self.read.side_effect=lambda u:u+'\nContents'
+        self.read.side_effect=lambda u,_stop=None:u+'\nContents'
         reply=self.ask(f'Compare [first]({url}) with <{other}> and {url}.',['They agree.'])
         self.assertEqual([c.args[0] for c in self.read.call_args_list],[url,other])
         self.assertIn('a_%28b%29',reply)
@@ -145,7 +146,7 @@ class Research(unittest.TestCase):
 
     def test_redirect_cannot_become_an_unapproved_page(self):
         self.ask(REQUEST,[json.dumps(dict(action='page',url='https://other.invalid/')),'Use apt.'])
-        self.read.assert_called_once_with(REPO)
+        self.read.assert_called_once_with(REPO,self.stop)
 
     def test_search_noise_is_not_evidence(self):
         with patch('engine.build_opener',side_effect=OSError()),patch('actions.feed',return_value=BAD):
@@ -216,3 +217,59 @@ class Sources(unittest.TestCase):
         self.assertNotIn('The project guide',copied)
         self.assertEqual(copied.count(REPO),2)
         self.assertIn(REPO,fmt.transcript_text([['Search results',GOOD],['Agent','Done.']]))
+
+
+class Deadline(unittest.TestCase):
+    """A page read is bounded by wall clock, not by one tcp round trip."""
+
+    class Stream:
+        def __init__(self,chunks):
+            self.chunks = list(chunks)
+        def read1(self,size):
+            return self.chunks.pop(0) if self.chunks else b''
+
+    def test_stop_and_expired_budget_fail_before_reading(self):
+        stop = threading.Event()
+        stop.set()
+        with self.assertRaises(ValueError) as caught:
+            webpage.body(self.Stream([b'x']),stop,time.monotonic()+5)
+        self.assertEqual(str(caught.exception),webpage.STOPPED)
+        with self.assertRaises(ValueError) as caught:
+            webpage.body(self.Stream([b'x']),None,time.monotonic()-1)
+        self.assertEqual(str(caught.exception),webpage.TOO_SLOW)
+
+    def test_trickle_cannot_extend_the_budget(self):
+        with patch('webpage.time.monotonic',side_effect=iter(range(1000))):
+            with self.assertRaises(ValueError) as caught:
+                webpage.body(self.Stream([b'x']*200),None,10)
+        self.assertEqual(str(caught.exception),webpage.TOO_SLOW)
+
+    def test_socket_timeout_becomes_a_deadline_message(self):
+        stream = self.Stream([])
+        stream.read1 = Mock(side_effect=TimeoutError)
+        with self.assertRaises(ValueError) as caught:
+            webpage.body(stream,None,time.monotonic()+5)
+        self.assertEqual(str(caught.exception),webpage.TOO_SLOW)
+
+    def test_single_shot_stub_keeps_its_contract(self):
+        stub = Mock(spec=['read'])
+        stub.read.return_value = b'plain'
+        self.assertEqual(webpage.body(stub,None,time.monotonic()+5),b'plain')
+        stub.read.return_value = b'x'*9
+        with patch('webpage.MAX_PAGE',8):
+            with self.assertRaises(ValueError):
+                webpage.body(stub,None,time.monotonic()+5)
+
+    @patch('webpage.PublicConnection')
+    def test_stop_closes_an_open_read(self,connection):
+        response = connection.return_value.getresponse.return_value
+        response.status = 200
+        response.headers = Message()
+        response.headers['Content-Type'] = 'text/plain'
+        response.read1.side_effect = [b'first paragraph']
+        stop = threading.Event()
+        stop.set()
+        with self.assertRaises(ValueError) as caught:
+            webpage.read(REPO,stop)
+        self.assertEqual(str(caught.exception),webpage.STOPPED)
+        connection.return_value.close.assert_called_once()

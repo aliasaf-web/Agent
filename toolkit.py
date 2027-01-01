@@ -94,10 +94,16 @@ def decode(message,anthropic=False):
     """Keep native call IDs and provider-specific metadata for the tool reply."""
     content = message.get('content')
     if anthropic:
-        calls = [b for b in content if b.get('type')=='tool_use']
-        text = '\n'.join(b['text'] for b in content if b.get('type')=='text')
+        # Compatible gateways sometimes send a bare string or no content at all.
+        if not isinstance(content,list):
+            content = [dict(type='text',text=content)] if isinstance(content,str) else []
+        blocks = [b for b in content if isinstance(b,dict)]
+        calls = [b for b in blocks if b.get('type')=='tool_use']
+        text = '\n'.join(b.get('text','') for b in blocks
+                          if b.get('type')=='text' and isinstance(b.get('text'),str))
     else:
         calls = message.get('tool_calls')
+        calls = calls if isinstance(calls,list) else []
         text = content if isinstance(content,str) else ''
     if not calls:
         if not text.strip():

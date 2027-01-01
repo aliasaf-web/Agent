@@ -13,7 +13,7 @@ jobs:
       - name: Install test dependencies
         run: |
           apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-pil poppler-utils xvfb xauth dbus-x11 desktop-file-utils lintian
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-pil poppler-utils xvfb xauth dbus-x11 desktop-file-utils lintian bubblewrap
       - name: Unit tests and packaging
         run: |
           set -eu
@@ -31,6 +31,8 @@ jobs:
           apt-get install -y ./*.deb
           test "$(aliasaf-agent --version)" = "Agent $(cat VERSION)"
           GTK_A11Y=none GSK_RENDERER=cairo timeout 60s xvfb-run -a dbus-run-session -- python3 smoke.py
+      - name: Verify the reviewed shell is confined
+        run: timeout 60s python3 check_sandbox.py --require
       - name: Simulate requested software with the real local APT lists
         run: timeout 90s python3 check_plans.py
       - name: Check the public installation page on release branches
