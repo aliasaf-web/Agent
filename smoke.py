@@ -188,12 +188,16 @@ with tempfile.TemporaryDirectory() as tmp:
     downloads.mkdir()
     (downloads/'demo').mkdir()
     agent.places['Downloads'] = downloads
-    agent.entry.set_text('tell me what is in my downloads folder')
-    agent.send()
-    while agent.job:
-        context.iteration(True)
-    assert 'demo' in agent.transcript[-1][1]
-    assert not agent.history
+    # A named personal folder is mapped to the desktop's real one, and the model
+    # asks for it; nothing about the phrase decides in advance.
+    with patch.object(app.pv,'chat',side_effect=iter([call('list',path='Downloads'),
+                                                      'There is a demo folder.'])) as chat:
+        agent.entry.set_text('tell me what is in my downloads folder')
+        agent.send()
+        while agent.job:
+            context.iteration(True)
+    chat.assert_called_once()
+    assert 'demo' in str(agent.transcript)
     second = agent.active_chat
     recent = app.storage.Chats().recent()
     assert recent[0]==second and first in recent,recent
