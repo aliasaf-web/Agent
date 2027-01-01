@@ -23,6 +23,8 @@ import permissions
 import conversation
 import actions
 import packages
+import facts
+import software
 import storage
 import providers as pv
 import provider_ui
@@ -387,6 +389,14 @@ class Agent(Adw.Application):
         self.budget_row = budget
         box.append(permissions_group)
         self.mode_row = mode
+        system = Adw.PreferencesGroup(title='This system',
+            description='Probed on this computer when this window opens. Nothing here is assumed.')
+        system.add(Adw.ActionRow(title='Detected',subtitle=facts.summary()))
+        if not software.available():
+            system.add(Adw.ActionRow(title='Install requests unavailable',
+                subtitle='Agent supports APT only and found '+(software.label() or 'no package manager')+
+                         '. Install software with your own package manager.'))
+        box.append(system)
         group = Adw.PreferencesGroup(title='This conversation only')
         for key,title,detail in [
             ('local','Other personal folders','Allow local listings outside the workspace in Balanced and Autonomous. Results stay on this computer.'),
@@ -772,7 +782,8 @@ class Agent(Adw.Application):
         if task and task['action']=='install':
             self.status.set_label('Checking package status and dependencies…')
         budget = self.catalog.action_budget
-        policy = permissions.Policy(self.catalog.approval_mode,self.root,self.policy,private=bool(items))
+        policy = permissions.Policy(self.catalog.approval_mode,self.root,self.policy,
+                                    private=bool(items),advice=engine.advice(prompt))
         runtime.event('request','start')
 
         def progress(number,limit):

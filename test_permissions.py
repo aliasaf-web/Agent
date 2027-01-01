@@ -174,3 +174,40 @@ class PreviewTests(unittest.TestCase):
     def test_malformed_optional_cards(self):
         path = storage.save('chats',dict(log=self.log,attachments={'0':[None]}))
         self.assertEqual(storage.Chats().records[path]['attachments'],{})
+
+
+class CapabilityTests(unittest.TestCase):
+    """Every tool carries a risk class, and advice raises the review bar."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+
+    def test_every_tool_has_a_risk(self):
+        import toolkit
+        self.assertEqual(set(toolkit.SPECS)-set(pm.RISK),set())
+        self.assertEqual(pm.risk('not_a_tool'),'privileged')
+        policy = pm.Policy('balanced',self.root,{'shell':True})
+        self.assertIn('review',policy.reason(dict(action='not_a_tool'),False,self.root))
+
+    def test_advice_raises_the_review_bar(self):
+        settings = {'shell':True}
+        relaxed = pm.Policy('balanced',self.root,settings)
+        advised = pm.Policy('balanced',self.root,settings,advice=True)
+        created = dict(action='create',path='notes.md',content='hello')
+        self.assertEqual(relaxed.reason(created,False,self.root),'')
+        self.assertEqual(advised.reason(created,False,self.root),pm.ADVICE_REASON)
+        self.assertEqual(advised.reason(dict(action='read',path='notes.md'),False,self.root),'')
+        (self.root/'notes.md').write_text('hello')
+        edited = dict(action='edit',path='notes.md',old='hello',new='goodbye',preview='goodbye')
+        self.assertEqual(pm.Policy('autonomous',self.root,settings).reason(edited,False,self.root),'')
+        self.assertEqual(pm.Policy('autonomous',self.root,settings,advice=True)
+                         .reason(edited,False,self.root),pm.ADVICE_REASON)
+        # Ask always already reviews everything, so the advice flag changes nothing.
+        self.assertIn('Ask always',pm.Policy('ask',self.root,settings,advice=True)
+                      .reason(created,False,self.root))
+
+    def test_advice_never_removes_a_tool(self):
+        self.assertEqual(engine.advice('Explain how to install VLC'),True)
+        self.assertIn('shell',engine.available(request='Explain how to install VLC'))

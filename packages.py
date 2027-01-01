@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import re
 import subprocess
+import software
 
 APT = '/usr/bin/apt-get'
 CACHE = '/usr/bin/apt-cache'
@@ -15,11 +16,13 @@ ALIASES = {'chromium browser':'chromium', 'chromium web browser':'chromium',
 PREFIX = r"(?:(?:please|can you|could you|would you|i want you to) )*"
 SUFFIX = r"(?: (?:on|in|to) (?:my |this |the )?(?:pc|computer|system|laptop|machine|debian(?: 13)?))?(?: for me)?(?: please)?"
 HOW = r"(?:(?:tell|show|teach) me |explain )?how (?:do i |can i |should i |to |would i )?install "
+# Capabilities that only exist with a supported package manager.
+TOOLS = ('package_search','package_status','propose_install')
 
 
 def checked(name):
     if not PACKAGE.fullmatch(name) or len(name)>128 or name.endswith('.deb') or '..' in name:
-        raise ValueError('Use one exact Debian repository package name.')
+        raise ValueError('Use one exact repository package name.')
     return name
 
 
@@ -105,13 +108,19 @@ def restored_package(log):
 
 def instructions(package):
     name = checked(package)
+    if not software.available():
+        return software.unsupported()+' Ask me to check its version once it is installed.'
     fence = chr(96)*3
-    return (f'If {name} is in your Debian repositories, run this in Terminal:\n\n{fence}bash\n'
+    return (f'If {name} is in your configured repositories, run this in Terminal:\n\n{fence}bash\n'
             f'sudo apt update\nsudo apt install {name}\n{fence}\n\n'
             f'Or ask me to install {name} and review the changes here.')
 
 
 def command(args, timeout=30):
+    # Every local software operation passes this choke point, so an unsupported
+    # system can never be treated as if it had the manager this code knows.
+    if not software.available():
+        raise ValueError(software.unsupported())
     result = subprocess.run(args,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT,encoding='utf-8',errors='replace',
                             cwd='/',timeout=timeout,

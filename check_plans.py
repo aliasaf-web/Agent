@@ -9,6 +9,7 @@ from unittest.mock import Mock,patch
 sys.path.insert(0,'/usr/share/aliasaf-agent')
 import actions
 import engine
+import facts
 import packages
 import permissions
 
@@ -61,6 +62,19 @@ def check_empty_version():
             print('Reached review with an empty version for',prompt)
 
 
+def check_facts():
+    """The runner is probed, never assumed."""
+    probed = facts.probe()
+    assert 'apt' in probed['managers'], probed
+    summary = facts.summary(probed)
+    assert 'package manager: apt' in summary, summary
+    assert 'Package managers: apt' in facts.describe(probed), summary
+    assert facts.parse_release('ID=fedora\nID_LIKE=rhel\n')['family']=='fedora'
+    assert facts.parse_release('ID=someos\n')['family']==''
+    print('Probed', summary)
+
+
+check_facts()
 check_empty_version()
 simulate('install light video player on my pc','mpv')
 simulate('find and install a lightweight text editor','featherpad')

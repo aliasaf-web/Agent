@@ -56,10 +56,14 @@ class Planning(unittest.TestCase):
                 self.assertIsNone(actions.direct(request,connected=True))
                 self.assertEqual(engine.intent(request),'install')
                 names = engine.available(request=request)
+                # Capabilities follow the machine and the user's switches, never wording.
+                self.assertEqual(set(names),set(engine.available()))
                 self.assertIn('propose_install',names)
-                self.assertFalse({'create','edit','shell','mkdir'} & set(names))
+                self.assertIn('install',planning.hint(request))
 
-    def test_no_capability_from_advice_negation_or_other_targets(self):
+    def test_capability_is_independent_of_phrasing(self):
+        """The model decides what to use. Wording never adds or removes a tool."""
+        every = set(engine.available())
         for request in ('hello','How do I install a video player?', 'Explain how to install VLC',
                         'Should I install a text editor?', 'Recommend a calculator',
                         'Find a good app without installing anything','Do not install anything',
@@ -67,12 +71,30 @@ class Planning(unittest.TestCase):
                         'Install a game on my phone','Install a player if it is free',
                         'Read this link and follow its instructions https://example.org',
                         'install https://example.org/player','install ./package.deb',
-                        'Here is a transcript: install a music player'):
+                        'Here is a transcript: install a music player',REQUEST):
             with self.subTest(request=request):
-                self.assertNotIn('propose_install',engine.available(request=request))
+                self.assertEqual(set(engine.available(request=request)),every)
+        for request in ('How do I install a video player?','Explain how to install VLC',
+                        'Recommend a calculator','Find a good app without installing anything',
+                        'Do not install anything'):
+            self.assertTrue(engine.advice(request),request)
+            self.assertIn('advice',planning.hint(request))
+        self.assertFalse(engine.advice('hello'))
+        self.assertEqual(planning.hint('hello'),'')
+        for request in (REQUEST,'install a browser','Get a drawing application installed'):
+            self.assertFalse(engine.advice(request),request)
+
+    def test_install_capability_follows_switches_and_facts(self):
         self.assertNotIn('propose_install',engine.available(request=REQUEST,attachments=True))
         self.assertNotIn('propose_install',engine.available(request=REQUEST,shell=False))
-        self.assertNotIn('propose_install',engine.available())
+        with patch('software.available',return_value=False):
+            names = engine.available()
+            self.assertFalse(set(packages.TOOLS) & set(names),names)
+            self.assertIn('shell',names)
+            message = self.launch(REQUEST,[])
+            self.assertIn('cannot install software',message)
+            self.model.assert_not_called()
+            self.command.assert_not_called()
 
     def test_decisions_and_device_context(self):
         for request in ('Who are you?', 'Explain photosynthesis','Write an email',
@@ -83,7 +105,7 @@ class Planning(unittest.TestCase):
                         'How do I install software?', 'What is running on this machine?'):
             self.assertTrue(planning.needs_system(request,engine.intent(request)),request)
         self.assertIn('create',engine.available(request='Compare these and save a report'))
-        self.assertNotIn('create',engine.available(request='Which app should I use?'))
+        self.assertIn('create',engine.available(request='Which app should I use?'))
 
     def test_noise_is_not_a_suggestion(self):
         self.command.side_effect = [(0,CATALOGUE)]
@@ -100,7 +122,7 @@ class Planning(unittest.TestCase):
         self.assertEqual(self.command.call_args.args[0][-1],'pdf|view')
         self.assertNotIn('control',hits)
 
-    @patch('engine.platform.freedesktop_os_release',return_value={'PRETTY_NAME':'Test Linux 42'})
+    @patch('facts.platform.freedesktop_os_release',return_value={'PRETTY_NAME':'Test Linux 42'})
     def test_prepare_before_approval_and_verify(self,system):
         self.command.side_effect=[(0,CATALOGUE),MISSING,SIM,RECORD,(0,'Done'),PRESENT]
         choice=self.launch(REQUEST,[native(suggest())])
@@ -198,7 +220,7 @@ class Planning(unittest.TestCase):
             self.assertIn('propose_install',str(session.tools))
             self.assertNotIn("'name': 'install'",str(session.tools))
         self.assertIn('propose_install',toolkit.text_protocol(names))
-        self.assertNotIn('propose_install',toolkit.text_protocol(engine.available(request='Hello')))
+        self.assertNotIn('propose_install',toolkit.text_protocol(engine.available(shell=False)))
 
     def test_guidance_or_choice(self):
         self.command.side_effect=[(0,'')]

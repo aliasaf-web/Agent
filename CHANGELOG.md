@@ -1,5 +1,13 @@
 # Agent releases
 
+## 1.3.0 · 1 January 2027
+
+- Probe the running system at startup instead of assuming a distribution.
+- State the detected distribution, package manager, session and elevation to the model.
+- Offer installation only where a supported local package manager exists.
+- Give the model every capability the machine has and let permissions decide, not phrasing.
+- Review changes that follow a request for advice instead of hiding the tools.
+
 ## 1.2.1 · 1 January 2027
 
 - Handle empty versions for packages Debian lists as absent.

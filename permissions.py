@@ -12,6 +12,16 @@ DESCRIPTIONS = (
 )
 # Distinguish an automatic read from one the user explicitly approved.
 AUTO = object()
+# What a capability can do. A tool that is not classified here is privileged.
+RISK = {
+    'search':'network', 'news':'network', 'page':'network',
+    'list':'read', 'find':'read', 'info':'read', 'read':'read', 'attached':'read',
+    'system_info':'read', 'package_search':'read', 'package_status':'read',
+    'previous_result':'read', 'context':'read', 'sensitive':'read',
+    'mkdir':'write', 'create':'write', 'edit':'write',
+    'shell':'privileged', 'propose_install':'privileged', 'install':'privileged',
+}
+ADVICE_REASON = 'This request asked for advice, so a change needs review first.'
 PRIVATE_NAME = re.compile(
     r'(?:^|[._ -])(?:passw(?:or)?ds?|secrets?|credentials?|api[ _-]?keys?|private[ _-]?keys?|'
     r'access[ _-]?tokens?|tokens?|cookies?(?![ _-]recipes?(?:[._ -]|$))|keyrings?|wallet|id_(?:rsa|dsa|ecdsa|ed25519)|'
@@ -64,19 +74,34 @@ def ordinary(path):
     return not path_reason(path)
 
 
+def risk(action):
+    """Unknown or new actions are privileged until someone classifies them."""
+    return RISK.get(action,'privileged')
+
+
 class Policy:
     """One decision per action. An empty reason permits automatic execution."""
-    def __init__(self,mode,workspace,settings,private=False):
+    def __init__(self,mode,workspace,settings,private=False,advice=False):
         self.mode = mode
         self.workspace = workspace
         self.settings = settings
         self.private = private
+        # A request for advice raises the review bar. It never removes a tool.
+        self.advice = advice
         self.web_seen = False
 
     def automatic(self,task,direct,root):
         return not self.reason(task,direct,root)
 
     def reason(self,task,direct,root):
+        reason = self.basis(task,direct,root)
+        if not self.advice or self.mode not in ('balanced','autonomous'):
+            return reason
+        if risk(task['action']) not in ('write','privileged'):
+            return reason
+        return reason or ADVICE_REASON
+
+    def basis(self,task,direct,root):
         action = task['action']
         if self.mode not in ('balanced','autonomous'):
             return 'Ask always is selected in Tools and approvals.'
@@ -108,7 +133,7 @@ class Policy:
             return path_reason(root)
         if action=='attached':
             return path_reason(Path(task['preview']))
-        if action not in ('read','list','find','info','create','mkdir','edit'):
+        if risk(action) not in ('read','write'):
             return 'This operation always needs review.'
         if action=='edit':
             if self.mode!='autonomous':
