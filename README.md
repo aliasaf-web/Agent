@@ -82,7 +82,7 @@ On upgrade from 0.3.0, the previous URL, model and saved profiles are imported. 
 - **Search chats** checks titles and full message text. Titles come from the first meaningful user message and require no model call. Use the three-dot menu on a chat to **Rename** it or **Delete** it after confirmation.
 - The header shows **New chat** or your current chat title. Click the title of a saved chat to rename it.
 - Choose the working folder beside the model in the writing box. Hover to see the full path. Changing folders keeps the conversation open. Each chat remembers its workspace. New chats and older chats without a saved workspace use your last explicit choice.
-- Your messages appear on the right. Agent replies support basic Markdown headings, bold, lists, web links, inline code and fenced code with a separate copy button. News cards keep the source link and show timestamps and descriptions when supplied.
+- Your messages appear on the right. Agent replies support basic Markdown headings, bold, lists, web links, inline code and fenced code with a separate copy button. Result cards keep each source link and show timestamps and descriptions when supplied.
 
 ## Attachments
 

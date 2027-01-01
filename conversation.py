@@ -95,6 +95,6 @@ def local_result(log,limit):
     if len(log)<2 or log[-2][0]!='You':
         return ''
     title,text = log[-1]
-    if title in ('Search','News','Read','Find','Info','Mkdir') or title.startswith('Local · '):
+    if title in ('Search','Read','Find','Info','Mkdir') or title.startswith('Local · '):
         return (log[-2][1]+'\n'+title+'\n'+text)[:limit]
     return ''

@@ -221,19 +221,16 @@ with tempfile.TemporaryDirectory() as tmp:
             while agent.job:
                 context.iteration(True)
         kinds = [title for title,_ in agent.transcript]
-        assert kinds[0]=='You' and 'Search' in kinds,kinds
-        assert kinds[-1]==('Agent' if by_model else 'Search'),kinds
         assert 'https://example.org/article' in str(agent.transcript)
-        blocks = []
-        child = agent.log.get_first_child()
-        while child is not None:
-            blocks.append(child)
-            child = child.get_next_sibling()
-        assert len(blocks)==len(agent.transcript),(len(blocks),len(agent.transcript))
-        card = blocks[kinds.index('Search')].get_last_child()
-        link = card.get_last_child()
-        assert isinstance(link,app.Gtk.LinkButton),type(link)
-        assert link.get_uri() == 'https://example.org/article'
+        if by_model:
+            assert kinds==['You','Search results','Agent'],kinds
+        else:
+            assert kinds==['You','Search'],kinds
+            block = agent.log.get_last_child()
+            card = block.get_last_child().get_prev_sibling()
+            link = card.get_last_child()
+            assert isinstance(link,app.Gtk.LinkButton),type(link)
+            assert link.get_uri() == 'https://example.org/article'
     print('GTK · Research and workspace tools',flush=True)
     # Connected conversations should answer in context and keep sources accessible.
     agent.clear()

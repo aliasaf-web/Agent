@@ -808,7 +808,7 @@ class Agent(Adw.Application):
             def update():
                 if self.job is job:
                     heading = title
-                    if not direct and title in ('Search','News','Page','Read','Shell','List','Find','Info'):
+                    if not direct and title in ('Search','Page','Read','Shell','List','Find','Info'):
                         if not engine.result_failed(title.lower(),text):
                             heading += ' results'
                     if not direct:
