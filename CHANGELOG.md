@@ -2,8 +2,8 @@
 
 ## 1.2.1 · 1 January 2027
 
-- Fix installation when Debian lists a package without an installed version.
-- Keep blocking installation if the status check fails or returns incomplete data.
+- Handle empty versions for packages Debian lists as absent.
+- Stop if the package status check fails or returns incomplete data.
 
 ## 1.2.0 · 1 January 2027
 
