@@ -562,7 +562,7 @@ class Agent(Adw.Application):
         names = dict(list='List folder',read='Read file',find='Find files',info='Show details',
                      mkdir='Create folder',create='Create file',shell='Run command',
                      install='Install '+task.get('package',''),installed='Check installation',
-                     latest='Check for a package update',context='Share previous result',
+                     latest='Check for updates',context='Share previous result',
                      page='Read this web page',edit='Apply this file change',system_info='Check system details',
                      package_status='Check package and updates',attached='Inspect attached item',
                      news='Get headlines',search='Search the web',sensitive='Share sensitive text')
@@ -639,7 +639,7 @@ class Agent(Adw.Application):
             if not warnings:
                 submit()
                 return
-            dialog = Adw.AlertDialog.new('Share sensitive attachments?',
+            dialog = Adw.AlertDialog.new('Share sensitive files?',
                 'These items may contain private information. Send to '+pv.name(provider)+
                 ' at '+provider['url']+'?')
             dialog.set_extra_child(label('\n'.join(warnings)))

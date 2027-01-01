@@ -2,10 +2,12 @@
 
 ## 1.0.0 · 1 January 2027
 
-- Remember interrupted model requests and completed work. Show progress and let users choose a per-request action limit.
-- Explain approval decisions, protect sensitive filenames and shorten file errors.
-- Save settings, chats and previews more reliably. Keep previews when deleting a chat fails.
-- Add version reporting, local diagnostics, Debian package documentation and upgrade checks.
+- Remember interrupted requests and verified actions.
+- Show progress and let users choose a limit for each request.
+- Explain approvals and protect sensitive filenames.
+- Keep personal paths out of routine file errors.
+- Improve saving and keep previews when a chat cannot be deleted.
+- Add local diagnostics, package documentation and upgrade checks.
 
 ## 0.9.0 · 1 January 2027
 

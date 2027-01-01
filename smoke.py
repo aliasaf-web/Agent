@@ -15,6 +15,7 @@ with tempfile.TemporaryDirectory() as tmp:
     app.CONFIG = Path(tmp)/'settings.json'
     agent = app.Agent(application_id='io.github.aliasaf_web.Agent')
     agent.register(None)
+    print('GTK · Chat window and settings',flush=True)
     agent.activate()
     assert agent.win.get_visible()
     assert not agent.copy_chat.get_sensitive()
@@ -116,6 +117,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert agent.transcript==saved.records[first]['log']
     assert agent.last_package=='chromium'
     assert agent.copy_chat.get_sensitive()
+    print('GTK · Package approvals and follow-ups',flush=True)
     # Replay the reported exchange without touching the machine's packages.
     with patch.object(app.packages,'command') as command, patch.object(app.pv,'chat') as model:
         present = (0,'install ok installed\t123.0-1')
@@ -130,7 +132,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 dialog = agent.win.get_visible_dialog()
                 if dialog and not approved:
                     approved = True
-                    assert dialog.get_heading() in ('Check installation?','Check for a package update?')
+                    assert dialog.get_heading() in ('Check installation?','Check for updates?')
                     dialog.emit('response','allow')
                     dialog.force_close()
             assert agent.transcript[-1][0]=='Package'
@@ -178,6 +180,7 @@ with tempfile.TemporaryDirectory() as tmp:
         link = card.get_last_child()
         assert isinstance(link,app.Gtk.LinkButton)
         assert link.get_uri() == 'https://example.org/article'
+    print('GTK · Research and workspace tools',flush=True)
     # Connected conversations should answer in context and keep sources accessible.
     agent.clear()
     def exchange(prompt,replies,headings=()):
@@ -272,6 +275,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert agent.root==downloads and agent.title_label.get_label()=='Working notes'
     agent.clear()
     assert agent.root==downloads and agent.title_label.get_label()=='New chat'
+    print('GTK · Attachments and image previews',flush=True)
     tray = agent.entry.tray
     assert not tray.preview.get_visible()
     page = Path(tmp)/'example.pdf'
@@ -356,7 +360,7 @@ with tempfile.TemporaryDirectory() as tmp:
         while agent.job:
             context.iteration(True)
         dialog = agent.win.get_visible_dialog()
-        assert dialog.get_heading()=='Share sensitive attachments?'
+        assert dialog.get_heading()=='Share sensitive files?'
         dialog.emit('response','cancel')
         dialog.force_close()
         model.assert_not_called()
@@ -369,6 +373,7 @@ with tempfile.TemporaryDirectory() as tmp:
     dialog = agent.win.get_visible_dialog()
     assert dialog.get_title()=='Tools and approvals'
     dialog.force_close()
+    print('GTK · Interrupted work, denial and resume',flush=True)
     # Simulate a provider failure after a durable change and reopen the chat.
     agent.clear()
     agent.set_workspace(Path(tmp))
