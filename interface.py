@@ -90,6 +90,14 @@ def code_block(text,language):
 
 
 def message(title,text):
+    if title.endswith(' results') and title.removesuffix(' results') in (
+            'Search','News','Page','Read','Shell','List','Find','Info'):
+        kind = title.removesuffix(' results')
+        caption = title
+        if kind in ('News','Search'):
+            count = sum(1 for *_,url in fmt.stories(text) if url)
+            caption = f'{kind} · {count} '+('source' if count==1 else 'sources')
+        return Gtk.Expander(label=caption,child=padded(message(kind,text),6))
     block = Gtk.Box(orientation=VERTICAL,spacing=8)
     copy = copy_button(text)
     if title=='You':

@@ -1,0 +1,114 @@
+"""One set of tool definitions and validation for every model adapter."""
+from dataclasses import dataclass
+import json
+
+# No credentials, absolute workspace paths or conversation data in tool schemas.
+SPECS = {
+    'search': ('Search the public web for evidence. Include the subject and relevant qualifiers.',
+               {'query':'Public search terms'}),
+    'page': ('Read visible text from a public HTTPS article supplied by the user or found in search results.',
+             {'url':'Exact source URL'}),
+    'news': ('Look up recent headlines with dates and links.', {'query':'Topic, or empty for top stories'}),
+    'list': ('List a folder in the workspace.', {'path':'Relative folder or . for the workspace'}),
+    'find': ('Find filenames recursively.', {'path':'Relative folder', 'query':'Name fragment or *.extension'}),
+    'info': ('Inspect file size and modification time.', {'path':'Relative path'}),
+    'read': ('Read text from a workspace file.', {'path':'Relative file path'}),
+    'mkdir': ('Create one new directory.', {'path':'Relative folder path'}),
+    'create': ('Write a new UTF-8 file without overwriting.', {'path':'Relative file path','content':'Full file text'}),
+    'edit': ('Replace one unique passage of an existing text file. Read the file first.',
+             {'path':'Relative file path','old':'Exact original passage','new':'Replacement text'}),
+    'system_info': ('Identify the local system only when relevant to the request.', {}),
+    'package_status': ('Check an installed software package and available local updates.',
+                       {'package':'Exact repository package name'}),
+    'shell': ('Run a user-requested unprivileged terminal command. Never elevate or install software.',
+              {'command':'Command to review'}),
+    'previous_result': ('Get the preceding private result when needed for the current follow-up. Requires consent.', {}),
+}
+FIELDS = {name:set(fields) for name,(_,fields) in SPECS.items()}
+
+
+def definitions(names,anthropic=False):
+    tools = []
+    for name in names:
+        description,fields = SPECS[name]
+        schema = dict(type='object',additionalProperties=False,required=list(fields),
+                      properties={k:dict(type='string',description=v) for k,v in fields.items()})
+        if anthropic:
+            tools.append(dict(name=name,description=description,input_schema=schema))
+        else:
+            tools.append(dict(type='function',function=dict(name=name,description=description,parameters=schema)))
+    return tools
+
+
+def text_protocol(names):
+    lines = ['Return normal text to answer. For a tool, return ONLY one JSON object in one of these formats.']
+    for name in names:
+        description,fields = SPECS[name]
+        lines.append(json.dumps(dict(action=name,**fields))+' '+description)
+    return '\n'.join(lines)
+
+
+class ToolError(ValueError):
+    pass
+
+
+def validate(task):
+    if not isinstance(task,dict) or not all(isinstance(v,str) and '\x00' not in v for v in task.values()):
+        raise ToolError('Invalid action arguments')
+    name = task.get('action')
+    if name not in FIELDS or set(task) != FIELDS[name] | {'action'}:
+        raise ToolError('Unsupported action or arguments')
+    if any(not task[k].strip() for k in FIELDS[name] if k not in ('content','new')
+           and not (name=='news' and k=='query')):
+        raise ToolError('A required argument is empty.')
+    return task
+
+
+@dataclass
+class Batch:
+    """A provider turn. The raw assistant message stays in this run only."""
+    message: dict
+    ids: list
+    tasks: list
+    anthropic: bool
+
+    def record(self,messages,results):
+        messages.append(self.message)
+        if self.anthropic:
+            blocks = [dict(type='tool_result',tool_use_id=key,content=json.dumps(r),is_error=not r['success'])
+                      for key,r in zip(self.ids,results,strict=True)]
+            messages.append(dict(role='user',content=blocks))
+        else:
+            messages.extend(dict(role='tool',tool_call_id=key,content=json.dumps(r))
+                            for key,r in zip(self.ids,results,strict=True))
+
+
+def decode(message,anthropic=False):
+    """Keep native call IDs and provider-specific metadata for the tool reply."""
+    content = message.get('content')
+    if anthropic:
+        calls = [b for b in content if b.get('type')=='tool_use']
+        text = '\n'.join(b['text'] for b in content if b.get('type')=='text')
+    else:
+        calls = message.get('tool_calls')
+        text = content if isinstance(content,str) else ''
+    if not calls:
+        if not text.strip():
+            raise ValueError('The provider returned no text.')
+        return text.strip()
+    ids,tasks = [],[]
+    for call in calls:
+        try:
+            key = call['id']
+            function = call if anthropic else call['function']
+            args = function['input'] if anthropic else function['arguments']
+            if isinstance(args,str):
+                args = json.loads(args)
+            if (not isinstance(args,dict) or 'action' in args or
+                    not isinstance(key,str) or not key or key in ids):
+                raise ToolError('Invalid tool call.')
+            ids.append(key)
+            tasks.append(validate(dict(action=function['name'],**args)))
+        except (KeyError,TypeError,json.JSONDecodeError) as exc:
+            raise ToolError('Malformed tool request.') from exc
+    return Batch(dict(message,role='assistant'),ids,tasks,anthropic)

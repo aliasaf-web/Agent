@@ -7,7 +7,7 @@ id=io.github.aliasaf_web.Agent
 mkdir -p "$stage/DEBIAN" "$stage/usr/bin"
 cat > "$stage/DEBIAN/control" <<CONTROL
 Package: aliasaf-agent
-Version: 0.5.1
+Version: 0.6.0
 Architecture: all
 Maintainer: aliasaf-web <aliasaf-web@users.noreply.github.com>
 Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0 (>= 4.12), gir1.2-adw-1 (>= 1.5), ca-certificates, libsecret-tools, pkexec, apt
@@ -15,10 +15,10 @@ Recommends: gnome-keyring
 Section: utils
 Priority: optional
 Homepage: https://github.com/aliasaf-web/agent
-Description: Native desktop assistant for Debian
+Description: General-purpose AI assistant
  Chat with a configured model and review its proposed actions.
 CONTROL
-for file in app.py engine.py actions.py packages.py storage.py interface.py presentation.py providers.py provider_ui.py; do
+for file in webpage.py toolkit.py edits.py conversation.py app.py engine.py actions.py packages.py storage.py interface.py presentation.py providers.py provider_ui.py; do
   install -Dm644 "$file" "$stage/usr/share/aliasaf-agent/$file"
 done
 printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 -E -s -B /usr/share/aliasaf-agent/app.py "$@"' > "$stage/usr/bin/aliasaf-agent"

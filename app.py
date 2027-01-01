@@ -11,6 +11,7 @@ gi.require_version('Adw','1')
 from gi.repository import Adw, Gtk, GLib, Pango
 from urllib.parse import urlsplit
 import engine
+import conversation
 import actions
 import packages
 import storage
@@ -172,6 +173,7 @@ class Agent(Adw.Application):
         for title,text in data['log']:
             self.add(title,text)
         self.last_package = packages.restored_package(self.transcript)
+        self.last_direct = conversation.local_result(self.transcript,engine.LIMIT)
         self.previous = data['provider']
         self.history = list(data['history'])
         self.status.set_label('Chat opened. Check the workspace before continuing.')
@@ -203,7 +205,7 @@ class Agent(Adw.Application):
     def confirm_history(self,provider):
         dest = pv.identity(provider)
         dialog = Adw.AlertDialog.new('Share previous messages?',
-            'Send recent model conversation to '+pv.name(provider)+' at '+provider['url']+
+            'Send recent messages and approved action summaries to '+pv.name(provider)+' at '+provider['url']+
             '? Direct local results are excluded. Start fresh to send only your new message.')
         for action,title in [('cancel','Cancel'),('fresh','Start fresh'),('share','Share history')]:
             dialog.add_response(action,title)
@@ -280,8 +282,8 @@ class Agent(Adw.Application):
                                             hscrollbar_policy=Gtk.PolicyType.NEVER))
         group = Adw.PreferencesGroup(title='This conversation only')
         for key,title,detail in [
-            ('local','Allow local listings','Skip review for direct folder listings only. Names stay on this computer.'),
-            ('web','Allow direct searches','Skip review for direct news and web searches. Queries go to external services.'),
+            ('local','Quick folder listings','Skip review for simple folder listings that stay on this computer.'),
+            ('web','Quick web results','Send explicit searches and headlines directly to search services without review. Model requests still need approval.'),
             ('shell','Allow terminal and install requests','Always review each command or installation. Commands can work outside your folder.')]:
             toggle = Adw.SwitchRow(title=title,subtitle=detail,active=self.policy[key])
             toggle.connect('notify::active',lambda w,_,k=key:self.policy.update({k:w.get_active()}))
@@ -297,9 +299,8 @@ class Agent(Adw.Application):
         instructions.connect('apply',apply_style)
         style.add(instructions)
         box.append(style)
-        box.append(label('Direct tools','heading'))
-        box.append(label('Ask in your own words or use these shortcuts. Direct results stay out of model history.'))
-        box.append(label('/list Downloads\n/list .\n/find report.pdf\n/info notes.txt\n/read notes.txt\n/mkdir Projects\n/install chromium\n/news\n/news space exploration\n/web Debian documentation','monospace'))
+        box.append(label('How tools work','heading'))
+        box.append(label('Ask in your own words. Agent can use tools when needed. Review each proposed action and where its results go. You can cancel before it runs.','dim-label'))
         dialog.present(self.win)
 
     def clear(self,*_):
@@ -315,8 +316,7 @@ class Agent(Adw.Application):
         self.entry.editor.grab_focus()
         self.log = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=14)
         self.welcome = Adw.StatusPage(icon_name='io.github.aliasaf_web.Agent',
-                    title='What can I help with?',vexpand=True,
-                    description='Try “What’s in my Downloads folder?” or “Latest news”.\nOpen Tools and approvals for more commands.')
+                    title='What can I help with?',vexpand=True)
         self.log.append(self.welcome)
         self.scroll.set_child(self.log)
 
@@ -368,7 +368,8 @@ class Agent(Adw.Application):
                      info='Checking file details…',mkdir='Creating folder…',create='Creating file…',
                      install='Waiting for Debian to install and verify the package…',
                      installed='Checking package status…',latest='Checking local APT lists…',context='Thinking…',
-                     shell='Running command…',news='Fetching headlines…',search='Searching the web…')
+                     page='Reading web page…',edit='Updating and verifying the file…',system_info='Checking system details…',
+                     package_status='Checking package status…',shell='Running command…',news='Fetching headlines…',search='Searching the web…')
         self.status.set_label(names.get(action,'Working…'))
 
     def review(self,task,decision,job,base,root,direct):
@@ -394,8 +395,12 @@ class Agent(Adw.Application):
         elif action=='latest':
             notice = ('Compare the installed version with your local APT lists. '
                       'Nothing will be installed or sent to the model.')
+        elif action=='edit':
+            notice = 'Review the removed (−) and added (+) lines. The saved file will be checked. '+notice
         elif action=='context':
             notice = 'Share this previous result with '+str(urlsplit(base).hostname)+' for this follow-up?'
+        elif action=='page':
+            notice = 'Request this page from '+str(urlsplit(task['url']).hostname)+'. '+notice
         elif action == 'search':
             notice = 'DuckDuckGo receives the query. Bing is the fallback. '+notice
         elif action == 'news':
@@ -404,12 +409,20 @@ class Agent(Adw.Application):
                      mkdir='Create folder',create='Create file',shell='Run command',
                      install='Install '+task.get('package',''),installed='Check installation',
                      latest='Check for a package update',context='Share previous result',
+                     page='Read this web page',edit='Apply this file change',system_info='Check system details',
+                     package_status='Check package and updates',
                      news='Get headlines',search='Search the web')
         dialog = Adw.AlertDialog.new(names[action]+'?',notice)
         if action in ('context','install'):
             preview = task['preview']
-        elif action in ('installed','latest'):
+        elif action=='system_info':
+            preview = 'Operating system name, version and CPU architecture'
+        elif action=='edit':
+            preview = str((root/task['path']).resolve())+'\n\n'+task['preview']
+        elif action in ('installed','latest','package_status'):
             preview = task['package']
+        elif action=='page':
+            preview = task['url']
         elif action in actions.WEB:
             preview = task['query'] or 'Top headlines'
         elif action=='shell':
@@ -428,7 +441,7 @@ class Agent(Adw.Application):
         dialog.add_response('allow','Install' if action=='install' else 'Allow once')
         dialog.set_close_response('cancel')
         dialog.set_default_response('cancel')
-        if action in ('shell','create','mkdir','install'):
+        if action in ('shell','create','edit','mkdir','install'):
             dialog.set_response_appearance('allow',Adw.ResponseAppearance.DESTRUCTIVE)
         def answered(widget,response):
             if response=='allow':
@@ -454,7 +467,13 @@ class Agent(Adw.Application):
             return
         base = ''
         try:
-            task = actions.direct(prompt,self.last_package)
+            connected = self.catalog.valid(self.catalog.active)
+            task = actions.direct(prompt,self.last_package,connected=connected,quick_web=self.policy['web'])
+            topic = task.get('package') if task else None
+            # Advice belongs to the conversation. Keep the subject for a later
+            # explicit request to install it, without installing anything now.
+            if connected and task and task['action']=='instructions':
+                task = None
             if not task and not self.history and not self.last_direct and packages.version_question(prompt):
                 task = dict(action='clarify_version')
             if task:
@@ -463,7 +482,7 @@ class Agent(Adw.Application):
                     task['path'] = str(actions.local_folder(task,root))
             else:
                 root = self.root
-                if not self.catalog.valid(self.catalog.active):
+                if not connected:
                     self.status.set_label('Choose a model in the writing box or enable a provider in Provider Settings.')
                     self.entry.picker.popup()
                     return
@@ -480,7 +499,7 @@ class Agent(Adw.Application):
             return
         self.entry.set_text('')
         self.add('You',prompt)
-        self.last_package = task.get('package') if task else None
+        self.last_package = topic
         if task and task['action'] in ('instructions','clarify','clarify_version'):
             self.last_direct = ''
             if task['action']=='instructions':
@@ -491,9 +510,11 @@ class Agent(Adw.Application):
                 self.add('Agent','Which Debian package do you mean? For example, “install chromium”.')
             self.status.set_label('')
             return
-        context = self.last_direct if not task and actions.refers_to_result(prompt) else ''
-        if not context:
+        private = self.last_direct if not task else ''
+        if task:
             self.last_direct = ''
+        receipts = []
+        tools = engine.available(bool(private),self.policy['shell'])
         preferences = self.catalog.preferences
         self.job = job = threading.Event()
         self.busy(True)
@@ -513,10 +534,13 @@ class Agent(Adw.Application):
         def show(title,text):
             def update():
                 if self.job is job:
-                    self.add(title,text)
-                    if direct and (title in ('Search','News','Read','Find','Info','Package','Mkdir')
-                                   or title.startswith('Local · ')):
-                        self.last_direct = (title+'\n'+text)[:engine.LIMIT]
+                    heading = title
+                    if not direct and title in ('Search','News','Page','Read','Shell','List','Find','Info'):
+                        if not engine.result_failed(title.lower(),text):
+                            heading += ' results'
+                    self.add(heading,text)
+                    if direct:
+                        self.last_direct = conversation.local_result(self.transcript,engine.LIMIT)
                     if not direct:
                         self.status.set_label('Thinking…')
             GLib.idle_add(update)
@@ -525,7 +549,7 @@ class Agent(Adw.Application):
             if self.job is job:
                 if answer:
                     self.previous = pv.identity(provider)
-                    self.history = (history+[dict(role='assistant',content=answer)])[-10:]
+                    self.history = conversation.remember(history,answer,receipts)
                     self.last_direct = ''
                 self.installing = False
                 self.job = None
@@ -549,13 +573,11 @@ class Agent(Adw.Application):
                     else:
                         show(task['action'].title(),engine.perform(task,root,job)[:engine.LIMIT])
                     return
-                if context and not approve(dict(action='context',preview=context)):
-                    show('Agent','Cancelled. The previous result was not shared.')
-                    return
                 key = self.keys.read(provider)
                 if not job.is_set():
-                    answer = engine.run(lambda m:pv.chat(provider,model,key,m),history,root,approve,show,job,
-                                        preferences=preferences,context=context)
+                    session = pv.Session(provider,model,key,tools)
+                    answer = engine.run(session,history,root,approve,show,job,preferences=preferences,
+                                        private=private,receipts=receipts,names=tools)
             except HTTPError as e:
                 if direct:
                     show('Source unavailable',f'HTTP {e.code}. Try another source or search term.')

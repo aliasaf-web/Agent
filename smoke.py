@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,'/usr/share/aliasaf-agent')
 import app
+import toolkit
 
 with tempfile.TemporaryDirectory() as tmp:
     app.storage.DATA = Path(tmp)
@@ -33,7 +34,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert editor.dialog.get_title()=='Provider Settings'
     editor.dialog.force_close()
     agent.root = Path(tmp)
-    answers = iter(['{"action":"list","path":"."}', 'Finished'])
+    def call(name,**args):
+        return toolkit.decode(dict(content=None,tool_calls=[
+            dict(id='call1',type='function',function=dict(name=name,arguments=args))]))
+    answers = iter([call('list',path='.'), 'Finished'])
     app.engine.chat = lambda *_: next(answers)
     agent.entry.set_text('Show files')
     agent.send()
@@ -54,7 +58,11 @@ with tempfile.TemporaryDirectory() as tmp:
     reply = agent.log.get_last_child()
     assert reply.get_first_child().get_next_sibling().get_text()=='Use GNOME Software to install Chromium.'
     agent.entry.set_text('tell me how to install chromium')
-    agent.send()
+    with patch.object(app.pv,'chat',return_value='sudo apt install chromium') as advice:
+        agent.send()
+        while agent.job:
+            context.iteration(True)
+        advice.assert_called_once()
     assert 'sudo apt install chromium' in agent.transcript[-1][1]
     assert agent.last_package=='chromium'
     assert agent.copy_chat.get_sensitive()
@@ -133,4 +141,39 @@ with tempfile.TemporaryDirectory() as tmp:
         link = card.get_last_child()
         assert isinstance(link,app.Gtk.LinkButton)
         assert link.get_uri() == 'https://example.org/article'
+    # Connected conversations should answer in context and keep sources accessible.
+    agent.clear()
+    def exchange(prompt,replies,headings=()):
+        calls = iter(replies)
+        expected = list(headings)
+        with patch.object(app.pv,'chat',side_effect=lambda *_:next(calls)):
+            agent.entry.set_text(prompt)
+            agent.send()
+            seen = None
+            while agent.job:
+                context.iteration(True)
+                dialog = agent.win.get_visible_dialog()
+                if dialog and dialog is not seen:
+                    seen = dialog
+                    assert dialog.get_heading()==expected.pop(0)
+                    dialog.emit('response','allow')
+                    dialog.force_close()
+        assert not expected
+        assert agent.transcript[-1][0]=='Agent',agent.transcript[-1]
+
+    exchange('Who are you?', ['I am Agent.'])
+    exchange('What is the latest research on this topic?',
+             [call('search',query='example research'),'Read [this study](https://example.org/article).'],
+             ['Search the web?'])
+    sources = agent.log.get_last_child().get_prev_sibling()
+    assert isinstance(sources, app.Gtk.Expander)
+    sources.set_expanded(True)
+    assert sources.get_child().get_last_child().get_prev_sibling().get_last_child().get_uri()=='https://example.org/article'
+    assert 'example.org/article' in agent.history[-1]['evidence']
+    article = Path(tmp)/'draft.md'
+    article.write_text('old sentence')
+    exchange('Revise draft.md', [call('read',path='draft.md'),
+            call('edit',path='draft.md',old='old sentence',new='new sentence'), 'Verified.'],
+            ['Read file?', 'Apply this file change?'])
+    assert article.read_text()=='new sentence'
     agent.win.close()

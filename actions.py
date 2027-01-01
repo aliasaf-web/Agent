@@ -21,7 +21,8 @@ def refers_to_result(prompt):
         text) or re.match(r'^(?:what|why|how many|which one|summari[sz]e|explain)$',text))
 
 
-def direct(prompt, previous_package=None):
+def direct(prompt, previous_package=None, *, connected=False, quick_web=False):
+    """Reserve local operations and explicit shortcuts. Let a connected model handle open questions."""
     package = packages.parse_request(prompt, previous_package)
     if package:
         return package
@@ -32,7 +33,7 @@ def direct(prompt, previous_package=None):
     name, _, arg = prompt.partition(' ')
     arg = arg.strip()
     if name.startswith('/') and name not in ('/list','/info','/read','/mkdir','/news','/web','/find'):
-        raise ValueError('Unknown shortcut. Open Tools and approvals for commands.')
+        raise ValueError('Unknown shortcut. Describe your request in words.')
     if name in ('/news', '/web', '/find'):
         if not arg and name != '/news':
             raise ValueError('Add your search terms after '+name)
@@ -63,6 +64,9 @@ def direct(prompt, previous_package=None):
         request, re.I)
     if folder:
         place = folder[1].title()
+        # In conversation a topic name alone is not a request to inspect personal files.
+        if connected and request.casefold()==folder[1].casefold():
+            return None
         return dict(action='list', path=place if place in PLACES else '.')
     files = re.fullmatch(
         r"(?:find|list|show|search for)(?: me)?(?: all)?(?: my| the)? "
@@ -71,6 +75,8 @@ def direct(prompt, previous_package=None):
     if files:
         return dict(action='find', path='.', query='*.'+files[1].lower())
 
+    if connected and not quick_web:
+        return None
     news = re.fullmatch(
         ask+r"(?:what(?:'s| is| are) )?(?:the )?(?:(?:latest|today's|current|breaking|top|live|recent) )?"
         r"(?:news|headlines|news headlines)(?: today)?(?: (?:on|about|for|in|from) (.+))?",
@@ -84,6 +90,9 @@ def direct(prompt, previous_package=None):
     if web:
         return dict(action='search',query=web[1] or web[2])
 
+    if connected:
+        return None
+    # Offline fallback only. Never intercept open questions when a model is selected.
     # Avoid treating personal data or local tasks as public search terms.
     if re.search(r"\b(?:my|mine|our|local|workspace|folder|file|files|password|secret|token)\b|[/\\@]",request,re.I):
         return None

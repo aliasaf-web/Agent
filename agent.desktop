@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Agent
-Comment=Chat with a model and review desktop actions
+Comment=Ask questions, research topics and get things done
 Exec=aliasaf-agent
 Icon=io.github.aliasaf_web.Agent
 Terminal=false

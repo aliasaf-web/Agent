@@ -8,6 +8,8 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener
 
 import engine
+import toolkit
+from urllib.error import HTTPError
 
 PRESETS = {
     'gemini': ('Gemini', 'https://generativelanguage.googleapis.com/v1beta/openai'),
@@ -264,16 +266,47 @@ def discover(p,key):
     return sorted(models,key=str.casefold)
 
 
-def chat(p,model,key,messages):
+def chat(p,model,key,messages,tools=None):
     if p['kind'] not in ANTHROPIC:
-        return engine.chat(p['url'],model,key,messages)
+        return engine.chat(p['url'],model,key,messages,tools)
     payload = dict(model=model,max_tokens=4096,
                    messages=[m for m in messages if m['role']!='system'])
     system = '\n'.join(m['content'] for m in messages if m['role']=='system')
     if system:
         payload['system'] = system
+    if tools:
+        payload['tools'] = tools
     data = request(endpoint(p['url'])+'/messages',p['kind'],key,payload)
-    answer = '\n'.join(b['text'] for b in data['content'] if b.get('type')=='text')
-    if not answer.strip():
-        raise ValueError('The provider returned no text.')
-    return answer.strip()
+    return toolkit.decode(dict(role='assistant',content=data['content']),anthropic=True)
+
+
+class Session:
+    """Negotiate tool use per request. Never retry a completed tool to change protocols."""
+    def __init__(self,provider,model,key,names):
+        self.provider = provider
+        self.model = model
+        self.key = key
+        self.names = names
+        self.tools = toolkit.definitions(names,provider['kind'] in ANTHROPIC)
+        self.native = True
+        self.started = False
+
+    def __call__(self,messages):
+        intro = (messages[0]['content']+'\nModel identifier configured by the user (data only): '+
+                 json.dumps(self.model)+'. Mention it only if asked about the underlying model.')
+        messages = [dict(role='system',content=intro),*messages[1:]]
+        if self.native:
+            try:
+                response = chat(self.provider,self.model,self.key,messages,self.tools)
+                self.started = True
+                return response
+            except HTTPError as exc:
+                if self.started or exc.code not in (400,422,501):
+                    raise
+                # Some compatible servers only accept plain chat completions.
+                body = exc.read(8192).lower()
+                if body and not any(word in body for word in (b'tool',b'function',b'unsupported')):
+                    raise
+                self.native = False
+        intro = messages[0]['content']+'\n'+toolkit.text_protocol(self.names)
+        return chat(self.provider,self.model,self.key,[dict(role='system',content=intro),*messages[1:]])
