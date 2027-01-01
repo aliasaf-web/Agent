@@ -309,10 +309,11 @@ with tempfile.TemporaryDirectory() as tmp:
                 if not dialog:
                     continue
                 seen.append(dialog.get_heading())
+                assert 'can create or change files' in dialog.get_body(),dialog.get_body()
                 preview = dialog.get_extra_child().get_child()
                 if isinstance(preview,app.Gtk.Viewport):
                     preview = preview.get_child()
-                assert 'can create or change files' in preview.get_text()
+                assert 'touch made.txt' in preview.get_text()
                 dialog.emit('response','allow')
                 dialog.force_close()
         assert ('Run command?' in seen) is ask,(mode,seen)
