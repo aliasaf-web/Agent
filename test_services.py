@@ -45,8 +45,10 @@ class Units(unittest.TestCase):
         services.reset()
         with patch.object(services,'systemctl',return_value='/usr/bin/systemctl'),\
                 patch.object(services.facts,'init',return_value='systemd'),\
+                patch.object(services.shutil,'which',return_value=None),\
                 patch.object(services,'run',return_value=(1,'Failed to connect to bus: No such file or directory')):
             self.assertFalse(services.reachable())
+            # No systemd and nothing else either: the tool is not offered.
             self.assertFalse(services.available())
         for state in ('running','degraded'):
             services.reset()
