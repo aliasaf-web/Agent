@@ -159,8 +159,12 @@ class Research(unittest.TestCase):
         self.ask(REQUEST,[json.dumps(dict(action='page',url='https://other.invalid/')),'Use apt.'])
         self.read.assert_called_once_with(REPO,self.stop)
 
+    NOISE = (b'<a class="result__a" href="https://en.wikipedia.org/wiki/James_Mason">James Mason</a>'
+             b'<a class="result__a" href="https://octopus.energy/">Octopus Energy</a>')
+
     def test_search_noise_is_not_evidence(self):
-        with patch('engine.build_opener',side_effect=OSError()),patch('actions.feed',return_value=BAD):
+        with patch('engine.build_opener') as opener:
+            opener.return_value.open.return_value.__enter__.return_value.read.return_value = self.NOISE
             answer = self.ask('Find documentation for the application',[
                 '{"action":"search","query":"aliasaf agent documentation"}',
                 '{"action":"search","query":"aliasaf web agent install"}'])
@@ -170,7 +174,10 @@ class Research(unittest.TestCase):
         self.show.assert_called_once_with('Agent',answer)
 
     def test_refined_query_after_no_hits(self):
-        with patch('engine.build_opener',side_effect=OSError()),patch('actions.feed',side_effect=[BAD,GOOD]):
+        good = ('<a class="result__a" href="'+REPO+'">aliasaf agent installation guide</a>').encode()
+        with patch('engine.build_opener') as opener:
+            opener.return_value.open.return_value.__enter__.return_value.read.side_effect = [
+                self.NOISE,good]
             answer=self.ask('Find instructions',[
                 '{"action":"search","query":"agent guide"}',
                 '{"action":"search","query":"aliasaf agent installation"}','Read the guide.'])
@@ -200,20 +207,19 @@ class Sources(unittest.TestCase):
         connection.assert_called_once_with('github.com',timeout=12)
         connection.return_value.request.assert_called_once()
 
-    def test_irrelevant_primary_results_trigger_fallback(self):
-        with patch('engine.build_opener') as opener,patch('actions.feed',return_value=BAD+'\n\n'+GOOD) as feed:
+    def test_an_irrelevant_result_is_not_returned(self):
+        with patch('engine.build_opener') as opener:
             opener.return_value.open.return_value.__enter__.return_value.read.return_value = (
                 b'<a class="result__a" href="https://example.org/noise">Unrelated</a>')
-            self.assertEqual(engine.search('aliasaf agent install'),GOOD)
-            feed.assert_called_once()
+            with self.assertRaises(ValueError):
+                engine.search('aliasaf agent install')
 
-    def test_relevant_primary_needs_no_fallback(self):
-        with patch('engine.build_opener') as opener,patch('actions.feed') as feed:
+    def test_a_relevant_result_is_returned(self):
+        with patch('engine.build_opener') as opener:
             opener.return_value.open.return_value.__enter__.return_value.read.return_value = (
                 b'<a class="result__a" href="https://example.org/sky">Blue sky</a>'
                 b'<a class="result__a" href="https://example.org/noise">Random topic</a>')
             self.assertEqual(engine.search('blue sky'),'Blue sky\nhttps://example.org/sky')
-            feed.assert_not_called()
 
     def test_filter_keeps_languages_and_dates(self):
         self.assertEqual(research.relevant('aliasaf agent',BAD+'\n\n'+GOOD+'\n\n'+GOOD),GOOD)

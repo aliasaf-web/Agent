@@ -1,17 +1,15 @@
 """Direct requests run without model access or shell commands."""
 import runtime
-from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
+from datetime import datetime
 from itertools import islice
 from pathlib import Path
 import re
 import os
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
 from urllib.request import Request, build_opener
-from xml.etree import ElementTree as ET
 
 PLACES = ('Downloads', 'Documents', 'Desktop', 'Pictures', 'Music', 'Videos')
-WEB = ('news', 'search')
+WEB = ('search',)
 
 
 def refers_to_result(prompt):
@@ -27,14 +25,14 @@ def direct(prompt, *, connected=False, quick_web=False):
     text = ' '.join(prompt.split()).rstrip('?!.').replace('’',"'")
     name, _, arg = prompt.partition(' ')
     arg = arg.strip()
-    if name.startswith('/') and name not in ('/list','/info','/read','/mkdir','/news','/web','/find'):
+    if name.startswith('/') and name not in ('/list','/info','/read','/mkdir','/web','/find'):
         raise ValueError('Unknown shortcut. Describe your request in words.')
-    if name in ('/news', '/web', '/find'):
-        if not arg and name != '/news':
+    if name in ('/web', '/find'):
+        if not arg:
             raise ValueError('Add your search terms after '+name)
         if name == '/find':
             return dict(action='find', path='.', query=arg)
-        return dict(action='news' if name == '/news' else 'search', query=arg)
+        return dict(action='search', query=arg)
     if name in ('/list','/info','/read','/mkdir'):
         if not arg and name in ('/read','/mkdir'):
             raise ValueError('Add a path after '+name)
@@ -72,13 +70,6 @@ def direct(prompt, *, connected=False, quick_web=False):
 
     if connected and not quick_web:
         return None
-    news = re.fullmatch(
-        ask+r"(?:what(?:'s| is| are) )?(?:the )?(?:(?:latest|today's|current|breaking|top|live|recent) )?"
-        r"(?:news|headlines|news headlines)(?: today)?(?: (?:on|about|for|in|from) (.+))?",
-        request, re.I)
-    if news:
-        return dict(action='news',query=news[1] or '')
-
     web = re.fullmatch(
         r"(?:search (?:the web|online|the internet)|web search|look up online)"
         r"(?: for)? (.+)|(?:look up|find|search for) (.+) online",request,re.I)
@@ -91,16 +82,6 @@ def direct(prompt, *, connected=False, quick_web=False):
     # Avoid treating personal data or local tasks as public search terms.
     if re.search(r"\b(?:my|mine|our|local|workspace|folder|file|files|password|secret|token)\b|[/\\@]",request,re.I):
         return None
-    topic = re.fullmatch(
-        ask+r"(?:what(?:'s| is| are) )?(?:the )?(?:latest|today's|breaking|top|recent) "
-        r"([\w &'-]{1,60}?) (?:news|headlines)(?: today)?",request,re.I)
-    if not topic:
-        topic = re.fullmatch(
-            ask+r"(?:the )?(uk|world|business|sport|sports|football|tech|technology|science|local politics|politics)"
-            r" (?:news|headlines)(?: today)?",request,re.I)
-    if topic:
-        return dict(action='news',query=topic[1])
-
     current = (
         r"who won .*\b(?:today|yesterday|last night|match|game|race|election|final)\b.*",
         r"(?:what(?:'s| is| was) )?(?:the )?(?:weather|forecast|live score|current price|exchange rate) "
@@ -126,46 +107,6 @@ def local_folder(task,root):
     if not path.is_relative_to(root):
         raise ValueError('Choose the folder as your workspace first.')
     return path
-
-
-def feed(url):
-    req = Request(url,headers={'User-Agent':runtime.USER_AGENT})
-    with build_opener().open(req,timeout=12) as response:
-        raw = response.read(2_000_000)
-    if b'<!ENTITY' in raw.upper():
-        raise ValueError('Unsupported feed')
-    items = []
-    for item in ET.fromstring(raw).iter('item'):
-        title = ' '.join(item.findtext('title','').split())
-        link = item.findtext('link','').strip()
-        if not title or urlsplit(link).scheme not in ('https','http'):
-            continue
-        date = item.findtext('pubDate','')
-        try:
-            date = parsedate_to_datetime(date).astimezone(timezone.utc).strftime('%d %b %Y · %H:%M UTC')
-        except (ValueError,TypeError,OverflowError):
-            date = ''
-        summary = ' '.join(item.findtext('description','').split())
-        if '<' in summary or summary == title:
-            summary = ''
-        items.append('\n'.join(filter(None,(title,date,summary[:320],link))))
-        if len(items) == 8:
-            break
-    if not items:
-        raise ValueError('No results returned')
-    return '\n\n'.join(items)
-
-
-def news(query):
-    url = 'https://news.google.com/rss'
-    if query:
-        url += '/search'
-    else:
-        try:
-            return feed('https://feeds.bbci.co.uk/news/rss.xml')
-        except (OSError, ValueError, ET.ParseError):
-            pass
-    return feed(url+'?'+urlencode(dict(hl='en-GB',gl='GB',ceid='GB:en',**({'q':query} if query else {}))))
 
 
 def listing(path):

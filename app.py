@@ -531,7 +531,7 @@ class Agent(Adw.Application):
                      context='Thinking…',
                      attached='Checking attached item…',
                      page='Reading web page…',edit='Updating and verifying the file…',system_info='Checking system details…',
-                     shell='Running command…',news='Fetching headlines…',search='Searching the web…',
+                     shell='Running command…',search='Searching the web…',
                      move='Moving and verifying…',copy='Copying and verifying…',
                      trash='Recycling and verifying…',logs='Reading the system log…',
                      service_status='Checking the service…',service_action='Changing the service…')
@@ -566,9 +566,7 @@ class Agent(Adw.Application):
         elif action=='page':
             notice = 'Request this page from '+str(urlsplit(task['url']).hostname)+'. '+notice
         elif action == 'search':
-            notice = 'DuckDuckGo receives the query. Bing is the fallback. '+notice
-        elif action == 'news':
-            notice = ('Google News receives this topic. ' if task['query'] else 'Fetch headlines from BBC News with Google News as fallback. ')+notice
+            notice = 'The search service receives the query. '+notice
         elif action=='trash':
             notice = 'The item moves to the wastebasket, where you can restore it. '+notice
         elif action=='move':
@@ -588,7 +586,7 @@ class Agent(Adw.Application):
                      context='Share previous result',
                      page='Read this web page',edit='Apply this file change',system_info='Check system details',
                      attached='Inspect attached item',
-                     news='Get headlines',search='Search the web',sensitive='Share sensitive text',
+                     search='Search the web',sensitive='Share sensitive text',
                      move='Move this item',copy='Copy this item',trash='Recycle this item',
                      logs='Read the system log',service_status='Check this service',
                      service_action='Change this service')

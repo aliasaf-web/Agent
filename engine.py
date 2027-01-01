@@ -162,11 +162,7 @@ def search(query):
         hits = research.relevant(query,'\n\n'.join(title+'\n'+url for url,title in parser.items))
         if hits:
             return '\n\n'.join(hits.split('\n\n')[:8])
-    raw = actions.feed('https://www.bing.com/search?'+urlencode({'format':'rss','q':query}))
-    hits = research.relevant(query,raw)
-    if not hits:
-        raise ValueError('No relevant results. Try a more specific query or the original page.')
-    return hits
+    raise ValueError('No relevant results. Try a more specific query or the original page.')
 
 
 ADMIN = re.compile(r'^\s*sudo\s+(?P<rest>.+)$', re.S)
@@ -304,8 +300,6 @@ def perform(task, root, stop,automatic=False):
         return (facts.describe()+'\nShell sandbox: '+(sandbox.name() or 'none detected')+
                 ' · system log: '+(logs.source() or 'none detected')+
                 ' · services: '+('systemd' if services.available() else 'none detected'))
-    if action == 'news':
-        return actions.news(task['query'])
     if action == 'shell':
         return redact_paths(shell(task['command'],root,stop,
                                   write=permissions.changes(task)),root)
@@ -400,14 +394,19 @@ def advice(request):
     return intent(request) in planning.ADVICE
 
 
+# A query made only of a pointer to something already said has no subject. Any
+# word of its own - a name, a topic, "news" - makes it a real query.
+POINTER = re.compile(r'(?:(?:the )?(?:current|latest|newest|recent|previous|last|same)'
+                     r'(?: (?:version|release|one|result|results|answer))?'
+                     r'|version|release|it|this|that|these|those|them|they|more|above)')
+
+
 def vague_query(task,request):
+    """True only when the search has nothing to search for."""
     if task['action'] not in actions.WEB or not actions.refers_to_result(request):
         return False
-    if re.search(r'\b(?:news|headlines)\b',request,re.I):
-        return False
     query = ' '.join(task['query'].casefold().split()).strip('?.!')
-    return bool(re.fullmatch(r'(?:(?:the )?(?:current|latest|newest|recent)(?: (?:version|news|release))?'
-                             r'|version|news|it|this|that)?',query))
+    return bool(POINTER.fullmatch(query))
 
 
 def run(ask, history, root, approve, show, stop, preferences='', context='',
@@ -526,8 +525,8 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
         if not tasks:
             if unresolved:
                 # A successful alternate source can answer a failed web lookup.
-                if successes.intersection({'search','news','page'}):
-                    unresolved = {k:v for k,v in unresolved.items() if k[0] not in ('search','news','page')}
+                if successes.intersection({'search','page'}):
+                    unresolved = {k:v for k,v in unresolved.items() if k[0] not in ('search','page')}
                 if unresolved:
                     return finish('\n'.join(unresolved.values()))
             if expected and not successes.intersection(expected):
@@ -559,9 +558,9 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
             action = task['action']
             if action not in names:
                 invalid = 'That tool is unavailable.'
-            elif offline and action in ('page','search','news','shell'):
+            elif offline and action in ('page','search','shell'):
                 invalid = 'The user asked to avoid network access. Answer without these tools.'
-            elif focused and action in ('search','news'):
+            elif focused and action=='search':
                 invalid = 'Use the supplied page already in context. General search is unnecessary.'
             elif action=='page' and not opening and task['url'] in supplied:
                 invalid = 'This page was already checked. Use its recorded result.'
@@ -683,7 +682,7 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
                 continue
             if action=='attached' and ok:
                 show('Attachment','Checked '+str(Path(folder.name)/relative))
-            elif action!='previous_result' and (ok or action not in ('page','news','search')):
+            elif action!='previous_result' and (ok or action not in ('page','search')):
                 show(title(action),result)
         else:
             if opening:
@@ -697,7 +696,7 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
                     content[0]['text'] = source+content[0]['text']
                 else:
                     messages[-1] = dict(role='user',content=source+'User request: '+content)
-            elif misses>=2 and not successes.intersection({'search','news','page'}):
+            elif misses>=2 and not successes.intersection({'search','page'}):
                 return finish('I couldn’t verify this from the search results. Please share a direct link or a more specific name.')
             elif batch:
                 batch.record(messages,results)

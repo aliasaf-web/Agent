@@ -45,7 +45,7 @@ class PermissionTests(unittest.TestCase):
             common = mode!='ask'
             for action in ('list','read','find','info','create','mkdir'):
                 self.assertEqual(self.allow(mode,action,path='note.txt'),common)
-            for action in ('search','news'):
+            for action in ('search',):
                 self.assertEqual(self.allow(mode,action,query='top stories'),common)
             self.assertEqual(self.allow(mode,'page',url='https://example.org/latest'),common)
             self.assertEqual(self.allow(mode,'attached',preview=str(self.note)),common)
@@ -72,7 +72,7 @@ class PermissionTests(unittest.TestCase):
         policy = pm.Policy('balanced',self.root,self.config)
         self.assertFalse(policy.automatic(dict(action='list',path='.'),True,self.root.parent))
         self.assertFalse(policy.automatic(dict(action='read',path='note.txt'),False,self.root.parent))
-        self.assertFalse(policy.automatic(dict(action='news',query='top stories'),False,self.root))
+        self.assertFalse(policy.automatic(dict(action='search',query='find user@example.org'),False,self.root))
         policy = pm.Policy('balanced',self.root,self.config)
         self.assertTrue(policy.automatic(dict(action='search',query='photos'),False,self.root))
         self.assertFalse(policy.automatic(dict(action='read',path='note.txt'),False,self.root))

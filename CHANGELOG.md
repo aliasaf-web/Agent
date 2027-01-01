@@ -26,6 +26,8 @@
 - Tell the dialog whether the command changes files or runs as administrator.
 - Answer a question about this computer by looking for the answer instead of refusing every command because the sentence was phrased as a question.
 - Review a change proposed after a question instead of discarding it.
+- Remove the news tool, the Google News and BBC feeds and the fixed British region: the model writes the query, chooses the source and reads it.
+- Search with one transport instead of two, and report a failed search instead of falling back to a different engine.
 
 ## 1.2.1 · 1 January 2027
 

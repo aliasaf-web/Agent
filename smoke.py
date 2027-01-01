@@ -208,18 +208,31 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not agent.policy['local']
     agent.policy['web'] = True
     sample = 'Example headline\n30 Dec 2026 · 21:03 UTC\nDescription\nhttps://example.org/article'
-    app.actions.news = lambda _: sample
     app.engine.search = lambda _: sample
-    for prompt,title in [('tell me the latest news','News'),('search online for Debian','Search')]:
-        agent.entry.set_text(prompt)
-        agent.send()
-        while agent.job:
-            context.iteration(True)
-        assert agent.transcript[-1] == [title,sample]
-        block = agent.log.get_last_child()
-        card = block.get_last_child().get_prev_sibling()
+    # One generic search: the model supplies the query. Nothing names a
+    # newspaper, a feed or a region on its behalf.
+    for prompt,query,by_model in [('tell me the latest news','latest news',True),
+                                  ('search online for Debian','Debian',False)]:
+        agent.clear()
+        with patch.object(app.pv,'chat',side_effect=iter([call('search',query=query),
+                                                          'Here it is.'])):
+            agent.entry.set_text(prompt)
+            agent.send()
+            while agent.job:
+                context.iteration(True)
+        kinds = [title for title,_ in agent.transcript]
+        assert kinds[0]=='You' and 'Search' in kinds,kinds
+        assert kinds[-1]==('Agent' if by_model else 'Search'),kinds
+        assert 'https://example.org/article' in str(agent.transcript)
+        blocks = []
+        child = agent.log.get_first_child()
+        while child is not None:
+            blocks.append(child)
+            child = child.get_next_sibling()
+        assert len(blocks)==len(agent.transcript),(len(blocks),len(agent.transcript))
+        card = blocks[kinds.index('Search')].get_last_child()
         link = card.get_last_child()
-        assert isinstance(link,app.Gtk.LinkButton)
+        assert isinstance(link,app.Gtk.LinkButton),type(link)
         assert link.get_uri() == 'https://example.org/article'
     print('GTK · Research and workspace tools',flush=True)
     # Connected conversations should answer in context and keep sources accessible.
@@ -256,7 +269,7 @@ with tempfile.TemporaryDirectory() as tmp:
             call('edit',path='draft.md',old='old sentence',new='new sentence'), 'Verified.'],
             ['Apply this file change?'])
     assert article.read_text()=='new sentence'
-    exchange('Search for news', [call('news',query='top stories'),'Latest news.'])
+    exchange('Search for news', [call('search',query='latest news'),'Latest news.'])
     exchange('Create hello.txt', [call('create',path='hello.txt',content='Hi'),'Saved.'])
     assert (Path(tmp)/'hello.txt').read_text()=='Hi'
     set_mode(2)

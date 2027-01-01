@@ -37,7 +37,7 @@ def remember(history,answer,receipts,interrupted=False):
     evidence = []
     for task,result in receipts:
         name = task['action']
-        if name in ('search','news'):
+        if name=='search':
             # Keep titles and URLs for references like "compare the first two".
             sources = []
             for item in result.split('\n\n'):

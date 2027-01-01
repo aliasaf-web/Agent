@@ -6,11 +6,11 @@ import mcp
 
 # No credentials, absolute workspace paths or conversation data in tool schemas.
 SPECS = {
-    'search': ('Find evidence by subject. Prefer a supplied URL over general search.',
+    'search': ('Find pages on the web. Write the query yourself; choose and read the sources you trust'
+               ' with page. Nothing is preselected for you.',
                {'query':'Public search terms'}),
     'page': ('Read a public HTTPS page with its links. Prefer original sources. Do not repeat a page already supplied as evidence.',
              {'url':'Exact source URL'}),
-    'news': ('Look up recent headlines with dates and links.', {'query':'Topic, or empty for top stories'}),
     'list': ('List a folder in the workspace.', {'path':'Relative folder or . for the workspace'}),
     'find': ('Find filenames recursively.', {'path':'Relative folder', 'query':'Name fragment or *.extension'}),
     'info': ('Inspect file size and modification time.', {'path':'Relative path'}),
@@ -124,7 +124,7 @@ def validate(task):
     if not FIELDS[name]-optional <= set(task)-{'action'} or set(task)-{'action'}-optional - FIELDS[name]:
         raise ToolError('Unsupported action or arguments')
     if any(not task[k].strip() for k in FIELDS[name]-optional if k not in ('content','new')
-           and not (name in ('news','logs') and k=='query')):
+           and not (name=='logs' and k=='query')):
         raise ToolError('A required argument is empty.')
     return task
 

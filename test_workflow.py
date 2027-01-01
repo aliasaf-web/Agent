@@ -69,7 +69,8 @@ class Workflow(unittest.TestCase):
 
     def test_compatibility_paths(self):
         self.assertIsNone(actions.direct('latest news',connected=True))
-        self.assertEqual(actions.direct('latest news',connected=True,quick_web=True)['action'],'news')
+        # No news shortcut exists, with or without a model: the model decides what to search.
+        self.assertIsNone(actions.direct('latest news',connected=True,quick_web=True))
         self.assertEqual(actions.direct('/web example',connected=True)['action'],'search')
         self.assertEqual(actions.direct('show my downloads',connected=True)['action'],'list')
         # Installing is no longer a shortcut with its own path: the model decides.

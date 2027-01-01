@@ -154,7 +154,7 @@ def message(title,text,cards=(),fetch=None):
         copy.set_halign(END)
     else:
         block.append(label(title,'heading'))
-        if title in ('News','Search'):
+        if title=='Search':
             for headline,stamp,summary,url in fmt.stories(text):
                 card = Gtk.Box(orientation=VERTICAL,spacing=6,css_classes=['agent-source'])
                 card.append(label(headline,'agent-source-title'))

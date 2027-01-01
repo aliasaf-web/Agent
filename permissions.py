@@ -16,7 +16,7 @@ DESCRIPTIONS = (
 AUTO = object()
 # What a capability can do. A tool that is not classified here is privileged.
 RISK = {
-    'search':'network', 'news':'network', 'page':'network',
+    'search':'network', 'page':'network',
     'list':'read', 'find':'read', 'info':'read', 'read':'read', 'attached':'read',
     'system_info':'read',
     'previous_result':'read', 'context':'read', 'sensitive':'read',
@@ -122,7 +122,7 @@ class Policy:
         action = task['action']
         if self.mode not in ('balanced','autonomous'):
             return 'Ask always is selected in Tools and approvals.'
-        if action in ('search','news','page'):
+        if action in ('search','page'):
             self.web_seen = True
             value = unquote(task.get('url',task.get('query','')))
             if self.private and not direct:
