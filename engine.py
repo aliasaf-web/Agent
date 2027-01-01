@@ -162,7 +162,10 @@ def shell(command, root, stop):
     env = {k:os.environ[k] for k in ('HOME','LANG','USER') if k in os.environ}
     env['PATH'] = '/usr/bin:/bin'
     # Confine the command when this system can. The reviewed command is unchanged.
-    args = sandbox.wrap(['/bin/sh','-c',command],root) or ['/bin/sh','-c',command]
+    direct = ['/bin/sh','-c',command]
+    wrapper = sandbox.wrap(direct,root)
+    args = wrapper or direct
+    confined = wrapper is not None
     with subprocess.Popen(args, cwd=root, env=env,
                           start_new_session=True, stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
@@ -189,7 +192,11 @@ def shell(command, root, stop):
                         output.extend(block)
                         if len(output) > LIMIT:
                             return 'Output limit reached. Command stopped.\n'+output[:LIMIT].decode(errors='replace')
-            return f'Exit {proc.returncode}\n'+output.decode(errors='replace')
+            text = f'Exit {proc.returncode}\n'+output.decode(errors='replace')
+            if confined and proc.returncode:
+                text += ('\nRan in a sandbox: the system is read-only and only the workspace and a'
+                         ' private /tmp are writable. Some commands need an unconfined run.')
+            return text
         finally:
             if proc.poll() is None:
                 try:

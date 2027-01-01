@@ -92,6 +92,30 @@ class Shell(unittest.TestCase):
         with patch.object(sandbox,'wrap',return_value=None):
             self.assertEqual(engine.shell('printf ok',self.root,self.stop),'Exit 0\nok')
 
+    def test_a_confined_failure_says_why_it_may_have_failed(self):
+        wrapper = ['/bin/sh','-c','exit 3']
+        with patch.object(sandbox,'wrap',return_value=wrapper):
+            text = engine.shell('true',self.root,self.stop)
+        self.assertIn('Exit 3',text)
+        self.assertIn('Ran in a sandbox',text)
+
+    def test_an_unconfined_failure_adds_no_note(self):
+        with patch.object(sandbox,'wrap',return_value=None):
+            text = engine.shell('exit 3',self.root,self.stop)
+        self.assertEqual(text,'Exit 3\n')
+
+    def test_the_switch_turns_confinement_off(self):
+        sandbox.reset()
+        self.addCleanup(sandbox.reset)
+        with patch.object(sandbox,'available',return_value=True), \
+             patch.dict('os.environ',{'AGENT_SANDBOX':'0'}):
+            self.assertFalse(sandbox.enabled())
+            self.assertIsNone(sandbox.wrap(['/bin/true'],'/tmp'))
+        with patch.object(sandbox,'available',return_value=True), \
+             patch.dict('os.environ',{'AGENT_SANDBOX':''}):
+            self.assertTrue(sandbox.enabled())
+            self.assertIsNotNone(sandbox.wrap(['/bin/true'],'/tmp'))
+
     def test_system_info_reports_the_sandbox(self):
         with patch.object(sandbox,'name',return_value='bubblewrap'):
             self.assertIn('Shell sandbox: bubblewrap',

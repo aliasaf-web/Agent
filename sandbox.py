@@ -11,6 +11,7 @@ RO = ('/usr','/bin','/sbin','/lib','/lib64','/lib32','/libx32','/etc')
 BASE = ('--die-with-parent','--new-session','--unshare-pid','--unshare-ipc','--unshare-uts')
 EXTRA = ('--unshare-cgroup-try',)
 SELF_TEST = ('/bin/true',)
+OFF = ('0','off','no','false')
 _state = {}
 
 
@@ -74,6 +75,13 @@ def available():
     return bool(name())
 
 
+def enabled():
+    """Users can turn confinement off for a command that needs the whole machine."""
+    if os.environ.get('AGENT_SANDBOX','').strip().casefold() in OFF:
+        return False
+    return available()
+
+
 def reset():
     """Forget a previous probe. Used by tests and after a failed command."""
     _state.clear()
@@ -81,6 +89,6 @@ def reset():
 
 def wrap(argv,root):
     """Prefix a command with the sandbox, or return None to run it directly."""
-    if not available():
+    if not enabled():
         return None
     return build(argv,root,binary(),_state.get('cgroup',True))

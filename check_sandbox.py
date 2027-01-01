@@ -8,7 +8,7 @@ sys.path.insert(0,'/usr/share/aliasaf-agent')
 import engine
 import sandbox
 
-REQUIRED = '--require' in sys.argv
+REQUIRED = "--require" in sys.argv
 
 
 def check():
