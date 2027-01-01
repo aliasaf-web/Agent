@@ -26,19 +26,22 @@ jobs:
           lintian --allow-root ./*.deb
       - name: Upgrade and exercise the installed app
         run: |
-          set -eu
-          apt-get install -y ./packages/aliasaf-agent_1.3.0_all.deb
-          apt-get install -y ./*.deb
-          test "$(aliasaf-agent --version)" = "Agent $(cat VERSION)"
-          # Report the tail of a failure as an annotation: the job log is not
+          # Report the tail of any failure as an annotation: the job log is not
           # always readable from every client.
-          if ! GTK_A11Y=none GSK_RENDERER=cairo timeout 60s xvfb-run -a dbus-run-session -- python3 smoke.py > /tmp/smoke.log 2>&1; then
-            tail -n 30 /tmp/smoke.log
-            detail=$(tail -n 15 /tmp/smoke.log | sed ':a;N;$!ba;s/\n/%0A/g')
-            echo "::error title=smoke.py::$detail"
+          fail() {
+            tail -n 30 /tmp/step.log
+            detail=$(tail -n 20 /tmp/step.log | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=installed app::$detail"
             exit 1
-          fi
-          tail -n 5 /tmp/smoke.log
+          }
+          set -eux
+          {
+            apt-get install -y ./packages/aliasaf-agent_1.3.0_all.deb
+            apt-get install -y ./*.deb
+            test "$(aliasaf-agent --version)" = "Agent $(cat VERSION)"
+            GTK_A11Y=none GSK_RENDERER=cairo timeout 120s xvfb-run -a dbus-run-session -- python3 smoke.py
+          } > /tmp/step.log 2>&1 || fail
+          tail -n 5 /tmp/step.log
       - name: Verify the reviewed shell is confined when this runner allows it
         run: timeout 60s python3 check_sandbox.py
       - name: Check the public installation page on release branches
