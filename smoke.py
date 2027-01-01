@@ -214,6 +214,9 @@ with tempfile.TemporaryDirectory() as tmp:
     for prompt,query,by_model in [('tell me the latest news','latest news',True),
                                   ('search online for Debian','Debian',False)]:
         agent.clear()
+        if not by_model:
+            # The shortcut path only applies with Quick web results on.
+            agent.policy['web'] = True
         with patch.object(app.pv,'chat',side_effect=iter([call('search',query=query),
                                                           'Here it is.'])):
             agent.entry.set_text(prompt)
