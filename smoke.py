@@ -99,7 +99,10 @@ with tempfile.TemporaryDirectory() as tmp:
                 reviewed = True
         assert reviewed
         advice.assert_called_once()
-        assert 'propose_install' not in str(advice.call_args.args[4])
+        # The catalogue is complete; approvals decide what may run. Advice must
+        # never turn into an installation without one.
+        assert 'propose_install' in str(advice.call_args.args[4])
+        assert not [title for title,_ in agent.transcript if title=='Package']
     assert 'sudo apt install chromium' in agent.transcript[-1][1]
     assert agent.last_package=='chromium'
     assert agent.copy_chat.get_sensitive()
