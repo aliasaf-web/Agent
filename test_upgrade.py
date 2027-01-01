@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 import actions
 import storage
 import engine
+import permissions
 
 
 class Upgrade(unittest.TestCase):
@@ -88,13 +89,12 @@ class Upgrade(unittest.TestCase):
         self.assertIn('4 B',act('/info Reports/one.TXT'))
         self.assertEqual(act('/read Reports/one.TXT'),'test')
 
-    def test_no_auto_approval_for_model_or_writes(self):
-        enabled = dict(local=True,web=True)
+    def test_ask_always_overrides_shortcuts_for_direct_and_model_tools(self):
+        ask = permissions.Policy('ask',self.root,dict(local=True,web=True,shell=True))
         for name in engine.FIELDS:
             t = dict(action=name)
-            self.assertFalse(actions.auto_allowed(t,False,enabled))
-            self.assertEqual(actions.auto_allowed(t,True,enabled),name in ('list','search','news'))
-            self.assertFalse(actions.auto_allowed(t,True,dict(local=False,web=False)))
+            self.assertFalse(ask.automatic(t,False,self.root))
+            self.assertFalse(ask.automatic(t,True,self.root))
 
     def test_503(self):
         unavailable = HTTPError('https://example.com',503,'Unavailable',{},None)

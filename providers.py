@@ -8,6 +8,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener
 
 import engine
+import permissions
 import toolkit
 from urllib.error import HTTPError
 
@@ -63,6 +64,8 @@ def needs_consent(history, previous, p):
 
 class Catalogue:
     def __init__(self, saved, legacy=()):
+        mode = saved.get('approval_mode','balanced')
+        self.approval_mode = mode if mode in permissions.MODES else 'ask'
         self.preferences = saved.get('preferences','') if isinstance(saved.get('preferences'),str) else ''
         self.providers = {k:spec(k,url) for k,(_,url) in PRESETS.items()}
         self.active = []
@@ -157,7 +160,7 @@ class Catalogue:
         path = Path(path)
         path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
         data = dict(folder=str(folder),active=self.active,stars=self.stars,recent=self.recent,
-                    preferences=self.preferences,
+                    preferences=self.preferences,approval_mode=self.approval_mode,
                     providers={pid:{k:p[k] for k in ('url','enabled','stored','manual','models')}
                                for pid,p in self.providers.items()})
         with tempfile.NamedTemporaryFile('w',dir=path.parent,delete=False) as f:

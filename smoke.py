@@ -1,5 +1,6 @@
 """Exercise the installed UI under a disposable display with a simulated model."""
 import sys
+import json
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -44,6 +45,17 @@ with tempfile.TemporaryDirectory() as tmp:
     editor = app.provider_ui.Editor(agent)
     assert editor.dialog.get_title()=='Provider Settings'
     editor.dialog.force_close()
+    assert agent.catalog.approval_mode=='balanced'
+    def set_mode(index):
+        agent.controls.emit('clicked')
+        dialog = agent.win.get_visible_dialog()
+        assert dialog.get_title()=='Tools and approvals'
+        agent.mode_row.set_selected(index)
+        dialog.force_close()
+        expected = ('ask','balanced','autonomous')[index]
+        assert agent.catalog.approval_mode==expected
+        assert app.pv.Catalogue(json.loads(app.CONFIG.read_text())).approval_mode==expected
+    set_mode(0)
     agent.set_workspace(Path(tmp))
     def call(name,**args):
         return toolkit.decode(dict(content=None,tool_calls=[
@@ -127,6 +139,7 @@ with tempfile.TemporaryDirectory() as tmp:
         model.assert_not_called()
         assert app.storage.Chats().recent()==[first]
     agent.clear()
+    set_mode(1)
     agent.policy['local'] = True
     downloads = Path(tmp)/'Downloads'
     downloads.mkdir()
@@ -187,8 +200,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     exchange('Who are you?', ['I am Agent.'])
     exchange('What is the latest research on this topic?',
-             [call('search',query='example research'),'Read [this study](https://example.org/article).'],
-             ['Search the web?'])
+             [call('search',query='example research'),'Read [this study](https://example.org/article).'])
     sources = agent.log.get_last_child().get_prev_sibling()
     assert isinstance(sources, app.Gtk.Expander)
     sources.set_expanded(True)
@@ -198,8 +210,17 @@ with tempfile.TemporaryDirectory() as tmp:
     article.write_text('old sentence')
     exchange('Revise draft.md', [call('read',path='draft.md'),
             call('edit',path='draft.md',old='old sentence',new='new sentence'), 'Verified.'],
-            ['Read file?', 'Apply this file change?'])
+            ['Apply this file change?'])
     assert article.read_text()=='new sentence'
+    exchange('Search for news', [call('news',query='top stories'),'Latest news.'])
+    exchange('Create hello.txt', [call('create',path='hello.txt',content='Hi'),'Saved.'])
+    assert (Path(tmp)/'hello.txt').read_text()=='Hi'
+    set_mode(2)
+    exchange('Revise hello.txt', [call('read',path='hello.txt'),
+             call('edit',path='hello.txt',old='Hi',new='Hello'),'Updated.'])
+    assert (Path(tmp)/'hello.txt').read_text()=='Hello'
+    exchange('Run pwd',[call('shell',command='pwd'),'Checked.'])
+    set_mode(1)
     other = agent.active_chat
     agent.restore_chat(second)
     assert agent.recent.get_first_child() is agent.recent_rows[other]
@@ -284,29 +305,15 @@ with tempfile.TemporaryDirectory() as tmp:
     while len(tray.items)<3:
         context.iteration(True)
     assert tray.items[-1].preview
+    assert agent.entry.destination.get_visible()
+    assert 'Local LLM' in agent.entry.destination.get_label()
     agent.entry.set_text('Compare all three')
-    agent.send()
-    dialog = agent.win.get_visible_dialog()
-    assert dialog.get_heading()=='Share attachments?' and dialog.get_default_response()=='cancel'
-    dialog.emit('response','cancel')
-    dialog.force_close()
-    assert agent.entry.get_text()=='Compare all three' and len(tray.items)==3
-    assert not agent.active_chat and not agent.job
     with patch.object(app.pv,'chat',side_effect=[call('attached',folder_id='1',relative='file.md'),'Done.']) as chat:
         agent.send()
-        dialog = agent.win.get_visible_dialog()
-        dialog.emit('response','allow')
-        dialog.force_close()
-        checked = False
         while agent.job:
             context.iteration(True)
-            current = agent.win.get_visible_dialog()
-            if current and current is not dialog and not checked:
-                assert current.get_heading()=='Inspect attached item?'
-                checked = True
-                current.emit('response','allow')
-                current.force_close()
-        assert checked and chat.call_count==2,agent.transcript
+            assert not agent.win.get_visible_dialog()
+        assert chat.call_count==2,agent.transcript
         parts = chat.call_args_list[0].args[3][1]['content']
         assert 'Test document' in parts[0]['text'] and 'Private report' not in parts[0]['text']
         assert parts[1]['image_url']['url'].startswith('data:image/png;base64,')
@@ -316,6 +323,45 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'example.pdf' in saved and 'Private report' not in saved and 'Test document' not in saved
     assert 'base64' not in saved and agent.root==downloads
     assert agent.transcript[-1]==['Agent','Done.']
+    assert agent.title_label.get_label()=='Compare all three'
+    assert not agent.entry.destination.get_visible()
+    shared = agent.active_chat
+    agent.clear()
+    agent.restore_chat(shared)
+    block = agent.welcome.get_next_sibling()
+    assert isinstance(block.get_first_child(),app.Gtk.Box)
+    image_button = block.get_first_child().get_next_sibling().get_next_sibling()
+    assert isinstance(image_button.get_child(),app.Gtk.Picture)
+    assert image_button.get_next_sibling().get_label()=='Compare all three'
+    image_button.emit('clicked')
+    dialog = agent.win.get_visible_dialog()
+    assert dialog.get_title().startswith('Clipboard')
+    dialog.force_close()
+    agent.clear()
+    tray.drop(None,texture,0,0)
+    while tray.pending:
+        context.iteration(True)
+    exchange('', ['A blue image.'])
+    assert agent.title_label.get_label()=='Screenshot'
+    assert 'Describe the attached items.' not in agent.active_chat.read_text()
+    assert isinstance(agent.welcome.get_next_sibling().get_first_child().get_child(),app.Gtk.Picture)
+    agent.clear()
+    secret = Path(tmp)/'credentials.txt'
+    secret.write_text('password=example-secret')
+    tray.files([Gio.File.new_for_path(str(secret))])
+    while tray.pending:
+        context.iteration(True)
+    with patch.object(app.pv,'chat') as model:
+        agent.send()
+        while agent.job:
+            context.iteration(True)
+        dialog = agent.win.get_visible_dialog()
+        assert dialog.get_heading()=='Share sensitive attachments?'
+        dialog.emit('response','cancel')
+        dialog.force_close()
+        model.assert_not_called()
+    assert tray.items and not agent.active_chat
+    agent.clear()
     tray.drop(None,dropped,0,0)
     agent.clear()
     assert not tray.items and not tray.pending

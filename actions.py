@@ -133,13 +133,6 @@ def local_folder(task,root):
     return path
 
 
-def auto_allowed(task,direct,policy):
-    if not direct:
-        return False
-    return ((task['action']=='list' and policy['local']) or
-            (task['action'] in WEB and policy['web']))
-
-
 def feed(url):
     req = Request(url,headers={'User-Agent':'AliasafAgent/0.2'})
     with build_opener().open(req,timeout=12) as response:
@@ -201,7 +194,7 @@ def size(n):
         n /= 1024
 
 
-def find(path,query,stop):
+def find(path,query,stop,exclude=None):
     if not path.is_dir() or not query.strip():
         raise ValueError('Choose a folder and a non-empty filename fragment.')
     matches = []
@@ -211,6 +204,9 @@ def find(path,query,stop):
     for here,dirs,files in os.walk(path,followlinks=False):
         if stop.is_set():
             return 'Stopped'
+        if exclude:
+            dirs[:] = [name for name in dirs if not exclude(name)]
+            files = [name for name in files if not exclude(name)]
         for index,name in enumerate(dirs+files):
             count += 1
             hit = (index >= len(dirs) and name.casefold().endswith(needle[1:])

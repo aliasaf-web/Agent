@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
 import time
 from urllib.parse import urlsplit
@@ -40,12 +41,33 @@ def save(kind,data):
     return dest
 
 
-def auto_title(log):
+def displayed(text,cards=()):
+    """Recover the caption and display-only cards. Legacy chats saved names alone."""
+    if cards:
+        suffix = 'Attached · '+', '.join(c['name'] for c in cards)
+        return text.removesuffix(suffix).rstrip(),cards
+    caption,mark,names = text.rpartition('\n\nAttached · ')
+    if mark and names and '\n' not in names:
+        if caption=='Describe the attached items.':
+            caption = ''
+        return caption,[dict(kind='file',name=names,detail='Earlier attachment')]
+    return text,[]
+
+
+def auto_title(log,attachments=None):
     """Use a short, substantive user request. Never send chat text for titling."""
     first = ''
-    for role,body in log:
+    for index,(role,body) in enumerate(log):
         if role!='You':
             continue
+        body,cards = displayed(body,(attachments or {}).get(str(index),()))
+        if not body and cards:
+            if len(cards)>1:
+                body = f'{len(cards)} attachments'
+            elif cards[0]['kind']=='image':
+                body = 'Screenshot' if cards[0]['name'].lower().startswith(('clipboard','screenshot')) else 'Photo'
+            else:
+                body = cards[0]['name']
         text = ' '.join(body.replace('\0','�').split())
         if not text:
             continue
@@ -67,7 +89,24 @@ def title(data):
     custom = data.get('title')
     if isinstance(custom,str) and custom.strip():
         return ' '.join(custom.replace('\0','�').split())[:100]
-    return auto_title(data['log'])
+    return auto_title(data['log'],data.get('attachments'))
+
+
+def _checked_cards(data):
+    """Ignore malformed optional metadata without discarding a readable conversation."""
+    raw = data.get('attachments')
+    if not isinstance(raw,dict):
+        return {}
+    clean = {}
+    for index,(role,_) in enumerate(data['log']):
+        cards = raw.get(str(index))
+        if role!='You' or not isinstance(cards,list) or not 0<len(cards)<=12:
+            continue
+        if all(isinstance(c,dict) and c.get('kind') in ('image','file','folder') and
+               all(isinstance(c.get(k),str) and c[k].isprintable() for k in ('detail','name'))
+               for c in cards):
+            clean[str(index)] = cards
+    return clean
 
 
 def _valid_chat(data):
@@ -93,6 +132,8 @@ def items(kind):
                 data = profile(data['url'],data['model'])
                 caption = data['model']+' · '+data['url']
             elif _valid_chat(data):
+                if 'attachments' in data:
+                    data['attachments'] = _checked_cards(data)
                 caption = title(data)
             else:
                 continue
@@ -106,6 +147,7 @@ class Chats:
     def __init__(self):
         self.records = {}
         self.pending = set()
+        self.images = {}
         for path,_,data in items('chats'):
             if not isinstance(data.get('updated_ns'),int):
                 try:
@@ -117,13 +159,23 @@ class Chats:
     def recent(self):
         return sorted(self.records,key=lambda p:self.records[p]['updated_ns'],reverse=True)
 
-    def update(self,path,log,history,provider,workspace=None):
+    def update(self,path,log,history,provider,workspace=None,items=()):
         if not log:
             return None
         if path is None:
             path = DATA/'chats'/(uuid4().hex+'.json')
             self.records[path] = {}
         data = self.records[path]
+        if items:
+            cards = []
+            for item in items:
+                card = dict(name=item.name,kind=item.kind,detail=item.detail)
+                if item.kind=='image':
+                    key = uuid4().hex
+                    card['preview'] = key
+                    self.images.setdefault(path,{})[key] = (item.preview,item.image)
+                cards.append(card)
+            data.setdefault('attachments',{})[str(len(log)-1)] = cards
         if workspace is not None:
             data['workspace'] = str(workspace)
         data.update(log=list(log),history=list(history),provider=provider,updated_ns=time.time_ns())
@@ -140,13 +192,56 @@ class Chats:
     def delete(self,path):
         if path not in self.records:
             raise KeyError(path)
+        directory = self._directory(path)
+        if directory.exists():
+            shutil.rmtree(directory)
         path.unlink(missing_ok=True)
+        self.images.pop(path,None)
         self.pending.discard(path)
         del self.records[path]
+
+    def _directory(self,path):
+        parent = DATA/'previews'
+        folder = parent/path.name
+        if parent.is_symlink() or folder.is_symlink():
+            raise OSError('Invalid preview directory.')
+        return folder
+
+    def preview(self,path,key,large=False):
+        if path not in self.records or not isinstance(key,str) or not re.fullmatch('[0-9a-f]{32}',key):
+            return None
+        pair = self.images.get(path,{}).get(key)
+        if pair:
+            return pair[int(large)]
+        try:
+            file = self._directory(path)/(key+('.view' if large else '.thumb'))
+            if file.is_file() and not file.is_symlink() and file.stat().st_size<=12*1024*1024:
+                return file.read_bytes()
+        except OSError:
+            pass
+        return None
+
+    def _save_images(self,path):
+        if path not in self.images:
+            return
+        directory = self._directory(path)
+        directory.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+        directory.mkdir(mode=0o700,exist_ok=True)
+        for key,pair in self.images[path].items():
+            for suffix,content in zip(('.thumb','.view'),pair):
+                with tempfile.NamedTemporaryFile(dir=directory,delete=False) as f:
+                    try:
+                        f.write(content)
+                        f.flush()
+                        os.replace(f.name,directory/(key+suffix))
+                    finally:
+                        Path(f.name).unlink(missing_ok=True)
+        self.images.pop(path)
 
     def flush(self):
         for path in tuple(self.pending):
             try:
+                self._save_images(path)
                 _write(path,self.records[path])
             except (OSError,ValueError,TypeError):
                 continue

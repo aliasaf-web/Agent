@@ -5,6 +5,7 @@ from datetime import date
 from pathlib import Path
 from urllib.error import HTTPError
 import actions
+import permissions
 import conversation
 import edits
 import packages
@@ -163,7 +164,7 @@ def shell(command, root, stop):
                     pass
 
 
-def perform(task, root, stop):
+def perform(task, root, stop,automatic=False):
     action = task['action']
     if action=='page':
         return webpage.read(task['url'])
@@ -184,8 +185,10 @@ def perform(task, root, stop):
     path = (root / task['path']).resolve()
     if not path.is_relative_to(root):
         raise ValueError('Path outside workspace')
+    if automatic and (path!=root/task['path'] or not permissions.ordinary(path)):
+        raise ValueError('The selected path changed. Try again.')
     if action == 'find':
-        return actions.find(path,task['query'],stop)
+        return actions.find(path,task['query'],stop,permissions.sensitive_name if automatic else None)
     if action == 'info':
         return actions.info(path)
     if action == 'mkdir':
@@ -195,7 +198,8 @@ def perform(task, root, stop):
         return 'Created '+str(path)
     if action == 'list':
         from itertools import islice
-        return '\n'.join(sorted(p.name for p in islice(path.iterdir(), 300))) or '(empty)'
+        return '\n'.join(sorted(p.name for p in islice(path.iterdir(), 300)
+                                if not automatic or not permissions.sensitive_name(p.name))) or '(empty)'
     if action == 'create':
         with path.open('x+', encoding='utf-8', newline='') as f:
             f.write(task['content'])
@@ -410,7 +414,8 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
                     webpage.address(task['url'])
                 elif action=='package_status':
                     packages.checked(task['package'])
-                if stop.is_set() or not approve(review) or stop.is_set():
+                decision = None if stop.is_set() else approve(review)
+                if not decision or stop.is_set():
                     if not stop.is_set():
                         show('Agent','Action cancelled.')
                     return
@@ -421,9 +426,16 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
                 elif action=='edit':
                     result = plan.apply()
                 else:
-                    result = perform(task,root,stop)
+                    result = perform(task,root,stop,automatic=decision is permissions.AUTO)
                 if len(result)>LIMIT:
                     result = result[:LIMIT]+'\n… [truncated]'
+                if (decision is permissions.AUTO and action in ('read','attached','list','find')
+                        and permissions.sensitive_text(result)):
+                    check = dict(action='sensitive',preview=review.get('preview',task.get('path','')))
+                    if stop.is_set() or not approve(check) or stop.is_set():
+                        if not stop.is_set():
+                            show('Agent','Sharing cancelled.')
+                        return
                 ok = not result_failed(action,result)
             except Exception as exc:
                 result = 'Action failed: '+str(exc)[:500]

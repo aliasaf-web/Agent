@@ -1,4 +1,4 @@
-"""Read-only inputs for one request. No attachment bytes are written to chat history."""
+"""Read-only inputs for one request. Local previews stay separate from model history."""
 import base64
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -54,7 +54,7 @@ def _image(data):
             buf = BytesIO()
             flat.save(buf,format='JPEG',quality=90)
             mime = 'image/jpeg'
-        image.thumbnail((96,96))
+        image.thumbnail((306,230))
         preview = BytesIO()
         image.save(preview,format='PNG')
         return mime,buf.getvalue(),preview.getvalue()
@@ -152,7 +152,7 @@ class Item:
     @property
     def detail(self):
         if self.kind=='folder':
-            return 'Folder · review each access'
+            return 'Folder · read-only'
         size = self.stamp[2] if self.stamp else len(self.image)
         label = 'Image' if self.kind=='image' else self.path.suffix[1:].upper() or 'Text'
         return f'{label} · {size/MB:.1f} MB' if size>=MB else f'{label} · {max(1,round(size/1024))} KB'

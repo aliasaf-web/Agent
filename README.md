@@ -4,10 +4,10 @@ A general-purpose AI assistant for conversation, writing, research and tasks tha
 
 ## Install
 
-Download [aliasaf-agent_0.8.0_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_0.8.0_all.deb) and run these commands from the download folder.
+Download [aliasaf-agent_0.9.0_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_0.9.0_all.deb) and run these commands from the download folder.
 
 ```sh
-sudo apt install ./aliasaf-agent_0.8.0_all.deb
+sudo apt install ./aliasaf-agent_0.9.0_all.deb
 aliasaf-agent
 ```
 
@@ -18,7 +18,7 @@ You can also open **Agent** from the applications menu.
 Write naturally and ask follow-up questions in the same chat. With a model selected, Agent can combine research, writing and file operations in one request. For example, ask it to compare two public articles, cite its sources and save the comparison in your workspace. The model decides when it needs tools. Accuracy and tool use depend on the chosen model.
 
 - **Research** lets the model search, check headlines and request text from individual public HTTPS pages. Expand the source rows for original links and available dates. A snippet alone cannot establish the full contents of an article.
-- **File changes** require approval. New files are verified after creation. For an edit, review the file read first, then the proposed removed and added lines. Agent replaces one unique passage and checks the result. It rejects a changed preview, hard links, symbolic links and files over 1 MB. The edit uses a replacement file with the original permission bits. Other metadata may change.
+- **File changes** follow your approval level. Agent verifies new files after creation. An edit requires a successful read first. When review is needed the dialog shows the proposed changes. Agent replaces one unique passage and checks the result. It rejects a changed preview, hard links, symbolic links and files over 1 MB. The edit uses a replacement file with the original permission bits. Other metadata may change.
 - **Follow-ups** can use up to 16 recent model exchanges subject to a character budget. Agent retains compact records of sources and successful actions. Direct results stay private unless you approve a preview for a follow-up. The visible chat and whole-chat copy include the full displayed results.
 - **Copy whole chat** is beside **New chat** in the top bar. Press **Ctrl+Shift+C** to copy messages, code and source URLs together. Review the text for private information before sharing.
 - **Reply preferences** in **Tools and approvals** lets you save optional instructions. This text is included in model requests. Keep secrets out of it.
@@ -55,7 +55,7 @@ Agent uses Debian's libsecret-tools and a desktop Secret Service such as GNOME K
 
 On upgrade from 0.3.0, the previous URL, model and saved profiles are imported. Enter keys once because the older version kept them in memory. The original profile files remain on disk. Chat history, the working folder and direct tools are preserved.
 
-## Chat interface in 0.8.0
+## Chat interface in 0.9.0
 
 - The rectangular writing box expands as you type. Press **Enter** to send and **Shift+Enter** to insert a line break. Long drafts scroll inside the box. The send button becomes Stop during a request.
 - Choose a model inside the writing box or open Provider Settings from there.
@@ -70,20 +70,34 @@ On upgrade from 0.3.0, the previous URL, model and saved profiles are imported. 
 
 Use **+** in the writing box to attach files, folders or images. You can also drop items on the box or paste a screenshot with **Ctrl+V**. Remove an item with **×**. Enter a question and press **Send**, or send the items alone for a description.
 
-Review the item list and provider before sending. Cancelling keeps the draft. Agent sends the selected file text, processed images and item names to the selected model for this request. The chat stores names and messages, including anything the model quotes in its answer. The original contents are excluded from later requests. Reattach an item to give access again.
+Check the provider shown in the composer. Pressing **Send** shares the selected document text, processed images and item names for this request. Ordinary attachments need just one click in every mode. Agent may ask about suspected credentials or sharing history with a different provider. Cancelling keeps the draft.
+
+Sent photos stay visible in the chat. Click a photo to enlarge it and toggle actual size. Documents and folders appear as cards. Image-only messages show the image without an automatic caption. Older chats saved only the filenames, so they show cards.
+
+Agent stores a thumbnail and a larger processed image locally under `~/.local/share/aliasaf-agent/previews/` by default. Deleting the chat removes those copies. The chat history sent to the model contains names and messages, including anything the model quotes. Agent excludes preview data and the original file contents from subsequent turns. Attach an item again if you need the model to inspect it again.
 
 - Text and source files support UTF-8 and UTF-16 with a byte order mark. Agent extracts text from PDFs, DOCX and ODT on your computer. For scanned pages or graphics, attach images.
 - Images require a model with vision support. Still PNG, JPEG, WebP and GIF files are resized to fit 2048 × 2048 pixels.
-- Attaching a folder keeps the workspace unchanged. The model initially receives only its name and a temporary identifier. Each directory listing or individual document read needs your approval. This tool is read-only. It skips hidden entries and symbolic links, and lists up to 200 entries at a time.
+- Attaching a folder keeps the workspace unchanged. The model initially receives only its name and a temporary identifier. The approval level governs each listing or individual document read. Agent never uploads an entire folder automatically. This tool is read-only. It skips hidden entries and symbolic links, and lists up to 200 entries at a time.
 - Each message accepts up to 12 items, 16 MB per file, 64,000 extracted characters in total and 12 MB of processed images. Providers may impose smaller limits.
 
 ## Tools and privacy
 
-Most natural-language requests go to the chosen model. Simple local listings and package actions can work directly, including without a configured model. Multi-step tasks require a model. In **Tools and approvals**, **Quick web results** lets you send explicit searches or headline requests straight to a search service without individual review. **Quick folder listings** skips review for local-only listings. Both options start off and reset with the chat. Model-proposed operations always require review.
+Choose **Tools and approvals → Approval level**. This setting applies across conversations and survives restarts.
+
+| Level | What Agent can do automatically |
+| --- | --- |
+| Ask always | Send files and images you explicitly attach. Each tool request needs approval. |
+| Balanced (default) | Also search the web, check news, read public pages, inspect ordinary workspace and attached files, check system and package details, and create new workspace files and folders. |
+| Autonomous | Also edit ordinary workspace files and run a limited set of routine commands such as `pwd`, `ls -lh`, `uname -a` and `free -h`. |
+
+Installations, destructive commands, scripts, other unrestricted commands and sharing a previous private result still require review. Mixing local files and public web requests in a single task can also require review. Agent checks for sensitive names and common credential patterns. These checks can miss private information, especially in images. Check the selected workspace and attachments before sending.
+
+**Quick web results** shows direct results for explicit web requests. **Other personal folders** allows direct local listings outside the workspace in Balanced and Autonomous. Turning off **Allow terminal and install requests** blocks both. These switches reset when opening a chat or changing workspace.
 
 For use without a model, the optional shortcuts remain available. Use `/list`, `/find`, `/info`, `/read` and `/mkdir` with a workspace path or filename pattern, `/install` with a package, `/web` with search terms, or `/news` with an optional topic. Folder names in direct listings can refer to personal folders configured by your desktop. Use a leading `./` to insist on a workspace subfolder.
 
-Chats save automatically as plain text JSON with user-only permissions in `~/.local/share/aliasaf-agent/chats/` by default. They include the workspace path, messages and displayed tool output, which can contain private information. Empty chats and unsent drafts are excluded. If saving fails, Agent keeps the changes in memory and offers a retry. Reopening a chat restores its saved workspace and resets approval choices. If the folder is unavailable, choose another beside the model before sending.
+Chats save automatically as plain text JSON with user-only permissions in `~/.local/share/aliasaf-agent/chats/` by default. They include the workspace path, messages and displayed tool output, which can contain private information. Empty chats and unsent drafts are excluded. If saving fails, Agent keeps the changes in memory and offers a retry. Reopening a chat restores its saved workspace and keeps your approval level. If the folder is unavailable, choose another beside the model before sending.
 
 ## Permissions and limits
 
@@ -96,7 +110,7 @@ Read the destination and preview before approving. Model-backed requests share p
 ```sh
 python3 -m unittest -v
 sh build.sh
-sudo apt install ./aliasaf-agent_0.8.0_all.deb
+sudo apt install ./aliasaf-agent_0.9.0_all.deb
 ```
 
 To smoke test the installed app with a simulated provider, install xvfb, xauth and dbus-x11 and run `GTK_A11Y=none timeout 30s xvfb-run -a dbus-run-session -- python3 smoke.py`. Remove the app with `sudo apt remove aliasaf-agent`. Settings remain in `~/.config/aliasaf-agent/` by default.

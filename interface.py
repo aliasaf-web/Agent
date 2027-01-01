@@ -5,7 +5,8 @@ gi.require_version('Adw','1')
 gi.require_version('Gdk','4.0')
 from gi.repository import Adw, Gtk, Gdk, GLib, Pango
 import presentation as fmt
-from attachment_ui import Tray
+from attachment_ui import Tray, sent_card
+import storage
 
 VERTICAL = Gtk.Orientation.VERTICAL
 START = Gtk.Align.START
@@ -22,6 +23,9 @@ CSS = """
 .agent-composer textview, .agent-hint, .agent-message { font-size: 1.055em; }
 .agent-composer button { border-radius: 6px; }
 .attachment-chip { background-color: alpha(currentColor, 0.065); padding: 6px 5px 6px 10px; border-radius: 8px; }
+.attachment-file { background-color: alpha(@accent_bg_color, 0.12); border-radius: 12px; padding: 12px 16px; }
+.attachment-image { border-radius: 12px; padding: 0; background-color: alpha(currentColor, 0.06); }
+.attachment-image:hover { outline: 2px solid alpha(@accent_color, 0.75); }
 .agent-composer .workspace { padding: 4px 8px; }
 .agent-user {
   background-color: alpha(@accent_bg_color, 0.16);
@@ -124,7 +128,7 @@ def code_block(text,language):
     return box
 
 
-def message(title,text):
+def message(title,text,cards=(),fetch=None):
     if title.endswith(' results') and title.removesuffix(' results') in (
             'Search','News','Page','Read','Shell','List','Find','Info'):
         kind = title.removesuffix(' results')
@@ -136,11 +140,15 @@ def message(title,text):
     block = Gtk.Box(orientation=VERTICAL,spacing=8)
     copy = copy_button(text)
     if title=='You':
-        bubble = label(text,'agent-user')
-        bubble.add_css_class('agent-message')
-        bubble.set_max_width_chars(58)
-        bubble.set_halign(END)
-        block.append(bubble)
+        caption,cards = storage.displayed(text,cards)
+        for card in cards:
+            block.append(sent_card(card,fetch))
+        if caption:
+            bubble = label(caption,'agent-user')
+            bubble.add_css_class('agent-message')
+            bubble.set_max_width_chars(58)
+            bubble.set_halign(END)
+            block.append(bubble)
         copy.set_halign(END)
     else:
         block.append(label(title,'heading'))
@@ -184,6 +192,9 @@ class Composer(Gtk.Box):
         super().__init__(orientation=VERTICAL,spacing=6,css_classes=['agent-composer'])
         self.tray = Tray(self,report)
         self.append(self.tray.preview)
+        self.destination = Gtk.Label(xalign=0,visible=False,ellipsize=Pango.EllipsizeMode.END,
+                                     css_classes=['caption','dim-label'])
+        self.append(self.destination)
         self.editor = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR,accepts_tab=False,
                                    pixels_inside_wrap=3)
         self.buffer = self.editor.get_buffer()
@@ -237,6 +248,7 @@ class Composer(Gtk.Box):
         self.buffer.set_text(text)
 
     def changed(self,*_):
+        self.destination.set_visible(bool(self.tray.items))
         self.hint.set_visible(not self.buffer.get_char_count())
         text = self.get_text()
         self.button.set_sensitive(self.tray.working or

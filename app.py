@@ -12,6 +12,7 @@ from gi.repository import Adw, Gtk, GLib, Pango
 from urllib.parse import urlsplit
 import engine
 import attachments
+import permissions
 import conversation
 import actions
 import packages
@@ -205,8 +206,8 @@ class Agent(Adw.Application):
             self.folder_title()
         # Rendering an older chat must never save a partial log or change its order.
         self.transcript = list(data['log'])
-        for title,text in self.transcript:
-            self.render_message(title,text)
+        for index,(title,text) in enumerate(self.transcript):
+            self.render_message(title,text,index)
         self.last_package = packages.restored_package(self.transcript)
         self.last_direct = conversation.local_result(self.transcript,engine.LIMIT)
         self.previous = data.get('provider','')
@@ -264,8 +265,8 @@ class Agent(Adw.Application):
         self.save_warning.set_visible(not saved)
         return saved
 
-    def autosave(self):
-        path = self.chats.update(self.active_chat,self.transcript,self.history,self.previous,self.root)
+    def autosave(self,items=()):
+        path = self.chats.update(self.active_chat,self.transcript,self.history,self.previous,self.root,items)
         if path is None:
             return
         if path not in self.recent_rows:
@@ -299,9 +300,14 @@ class Agent(Adw.Application):
         self.catalog.reconcile()
         if self.catalog.active:
             pid,model = self.catalog.active
-            title = pv.name(self.catalog.providers[pid])+' · '+model
+            provider = self.catalog.providers[pid]
+            title = pv.name(provider)+' · '+model
+            self.entry.destination.set_label('Send attachments to '+pv.name(provider))
+            self.entry.destination.set_tooltip_text(provider['url'])
         else:
             model,title = 'Choose model','Choose a model or open Provider Settings'
+            self.entry.destination.set_label('Choose a model to send attachments')
+            self.entry.destination.set_tooltip_text(None)
         self.entry.model_name.set_label(model)
         self.entry.picker.set_tooltip_text(title)
 
@@ -334,11 +340,27 @@ class Agent(Adw.Application):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12)
         view.set_content(Gtk.ScrolledWindow(child=padded(box),vexpand=True,
                                             hscrollbar_policy=Gtk.PolicyType.NEVER))
+        permissions_group = Adw.PreferencesGroup(title='Permissions',
+            description='Applies to all chats. Installations, destructive commands and suspected secrets still require approval.')
+        index = permissions.MODES.index(self.catalog.approval_mode)
+        mode = Adw.ComboRow(title='Approval level',model=Gtk.StringList.new(permissions.LABELS),
+                            selected=index,subtitle=permissions.DESCRIPTIONS[index])
+        def change_mode(widget,_):
+            selected = widget.get_selected()
+            if selected>=len(permissions.MODES):
+                return
+            self.catalog.approval_mode = permissions.MODES[selected]
+            widget.set_subtitle(permissions.DESCRIPTIONS[selected])
+            self.persist()
+        mode.connect('notify::selected',change_mode)
+        permissions_group.add(mode)
+        box.append(permissions_group)
+        self.mode_row = mode
         group = Adw.PreferencesGroup(title='This conversation only')
         for key,title,detail in [
-            ('local','Quick folder listings','Skip review for simple folder listings that stay on this computer.'),
-            ('web','Quick web results','Send explicit searches and headlines directly to search services without review. Model requests still need approval.'),
-            ('shell','Allow terminal and install requests','Always review each command or installation. Commands can work outside your folder.')]:
+            ('local','Other personal folders','Allow local listings outside the workspace in Balanced and Autonomous. Results stay on this computer.'),
+            ('web','Quick web results','Show direct search results and headlines for explicit requests without involving your model.'),
+            ('shell','Allow terminal and install requests','Turn off to block both. Commands can work outside your folder.')]:
             toggle = Adw.SwitchRow(title=title,subtitle=detail,active=self.policy[key])
             toggle.connect('notify::active',lambda w,_,k=key:self.policy.update({k:w.get_active()}))
             group.add(toggle)
@@ -354,7 +376,7 @@ class Agent(Adw.Application):
         style.add(instructions)
         box.append(style)
         box.append(label('How tools work','heading'))
-        box.append(label('Ask in your own words. Agent can use tools when needed. Review each proposed action and where its results go. You can cancel before it runs.','dim-label'))
+        box.append(label('Send shares selected files and images with your model. An attached folder gives read-only access for this request. Tool results can go to your model. Image previews stay on this computer until you delete the chat.','dim-label'))
         dialog.present(self.win)
 
     def clear(self,*_,reset_search=True,keep_draft=False):
@@ -411,15 +433,17 @@ class Agent(Adw.Application):
 
         Gtk.FileDialog(title='Choose a local workspace').select_folder(self.win,None,selected)
 
-    def add(self,title,text):
+    def add(self,title,text,items=()):
         self.transcript.append([title,text])
-        self.autosave()
-        self.render_message(title,text)
+        self.autosave(items)
+        self.render_message(title,text,len(self.transcript)-1)
 
-    def render_message(self,title,text):
+    def render_message(self,title,text,index):
         self.copy_chat.set_sensitive(True)
         self.welcome.set_visible(False)
-        block = ui.message(title,text)
+        path = self.active_chat
+        cards = self.chats.records[path].get('attachments',{}).get(str(index),())
+        block = ui.message(title,text,cards,lambda key,large:self.chats.preview(path,key,large))
         self.log.append(padded(block,6))
         # Show the beginning of a long response, keeping short replies in view.
         def reveal():
@@ -477,10 +501,6 @@ class Agent(Adw.Application):
         if self.job is not job:
             return
         action = task['action']
-        if actions.auto_allowed(task,direct,self.policy):
-            self.activity(action)
-            decision.append(True)
-            return
         if action in ('shell','install') and not self.policy['shell']:
             self.add('Terminal disabled','Enable terminal and install requests in Tools and approvals.')
             decision.append(False)
@@ -502,6 +522,8 @@ class Agent(Adw.Application):
             notice = 'Share this previous result with '+str(urlsplit(base).hostname)+' for this follow-up?'
         elif action=='attached':
             notice = 'Share the names in this folder or the text of this file, read-only. '+notice
+        elif action=='sensitive':
+            notice = 'Agent detected a possible credential in this result. '+notice
         elif action=='page':
             notice = 'Request this page from '+str(urlsplit(task['url']).hostname)+'. '+notice
         elif action == 'search':
@@ -514,9 +536,9 @@ class Agent(Adw.Application):
                      latest='Check for a package update',context='Share previous result',
                      page='Read this web page',edit='Apply this file change',system_info='Check system details',
                      package_status='Check package and updates',attached='Inspect attached item',
-                     news='Get headlines',search='Search the web')
+                     news='Get headlines',search='Search the web',sensitive='Share sensitive text')
         dialog = Adw.AlertDialog.new(names[action]+'?',notice)
-        if action in ('context','install','attached'):
+        if action in ('context','install','attached','sensitive'):
             preview = task['preview']
         elif action=='system_info':
             preview = 'Operating system name, version and CPU architecture'
@@ -557,57 +579,55 @@ class Agent(Adw.Application):
         dialog.connect('response',answered)
         dialog.present(self.win)
 
-    def confirm_attachments(self,items,provider):
+    def prepare_attachments(self,items,provider):
         destination = pv.identity(provider)
         selection = tuple(self.catalog.active)
         epoch = self.entry.tray.epoch
-        dialog = Adw.AlertDialog.new('Share attachments?',
-            'Send document text, images and item names to '+pv.name(provider)+' at '+provider['url']+
-            ' for this request? Folder listings and file reads each need separate approval.')
-        details = '\n\n'.join(i.name+' · '+i.detail for i in items)
-        dialog.set_extra_child(Gtk.ScrolledWindow(child=label(details),max_content_height=210,
-                               propagate_natural_height=True,hscrollbar_policy=Gtk.PolicyType.NEVER))
-        dialog.add_response('cancel','Cancel')
-        dialog.add_response('allow','Send')
-        dialog.set_default_response('cancel')
-        dialog.set_close_response('cancel')
-        dialog.set_response_appearance('allow',Adw.ResponseAppearance.SUGGESTED)
+        self.job = job = threading.Event()
+        self.preparing = True
+        self.busy(True)
+        self.status.set_label('Preparing attachments…')
 
-        def current():
-            return (epoch==self.entry.tray.epoch and items==tuple(self.entry.tray.items)
-                    and selection==tuple(self.catalog.active or ())
-                    and destination==pv.identity(self.catalog.providers[selection[0]]))
-
-        def respond(_,response):
-            if response!='allow' or self.job or not current():
+        def prepared(bundle,error,warnings):
+            if self.job is not job:
                 return
-            self.job = job = threading.Event()
-            self.preparing = True
-            self.busy(True)
-            self.status.set_label('Preparing attachments…')
+            self.job = None
+            self.preparing = False
+            self.busy(False)
+            if error:
+                self.status.set_label(error)
+                return
 
-            def prepared(bundle,error):
-                if self.job is not job:
-                    return
-                self.job = None
-                self.preparing = False
-                self.busy(False)
-                if error:
-                    self.status.set_label(error)
-                elif current():
+            def submit():
+                if (not self.job and epoch==self.entry.tray.epoch and items==tuple(self.entry.tray.items)
+                        and selection==tuple(self.catalog.active or ())
+                        and destination==pv.identity(self.catalog.providers[selection[0]])):
                     self.send(share_with=destination,bundle=bundle)
 
-            def worker():
-                try:
-                    bundle = attachments.Bundle(items)
-                except Exception as exc:
-                    GLib.idle_add(prepared,None,str(exc) or 'Could not read attachments.')
-                else:
-                    GLib.idle_add(prepared,bundle,None)
-            threading.Thread(target=worker,daemon=True).start()
+            if not warnings:
+                submit()
+                return
+            dialog = Adw.AlertDialog.new('Share sensitive attachments?',
+                'These items may contain private information. Send to '+pv.name(provider)+
+                ' at '+provider['url']+'?')
+            dialog.set_extra_child(label('\n'.join(warnings)))
+            dialog.add_response('cancel','Cancel')
+            dialog.add_response('allow','Send once')
+            dialog.set_response_appearance('allow',Adw.ResponseAppearance.DESTRUCTIVE)
+            dialog.set_default_response('cancel')
+            dialog.set_close_response('cancel')
+            dialog.connect('response',lambda _,response:submit() if response=='allow' else None)
+            dialog.present(self.win)
 
-        dialog.connect('response',respond)
-        dialog.present(self.win)
+        def worker():
+            try:
+                bundle = attachments.Bundle(items)
+                warnings = permissions.sensitive_inputs(bundle)
+            except Exception as exc:
+                GLib.idle_add(prepared,None,str(exc) or 'Could not read attachments.',[])
+            else:
+                GLib.idle_add(prepared,bundle,None,warnings)
+        threading.Thread(target=worker,daemon=True).start()
 
     def send(self,*_,share_with=None,bundle=None):
         if self.installing:
@@ -624,9 +644,8 @@ class Agent(Adw.Application):
         if self.entry.tray.pending:
             return
         items = tuple(self.entry.tray.items)
-        prompt = self.entry.get_text().strip()
-        if not prompt and items:
-            prompt = 'Describe the attached items.'
+        caption = self.entry.get_text().strip()
+        prompt = caption or ('Describe the attached items.' if items else '')
         if not prompt:
             return
         if not self.root.is_dir():
@@ -661,7 +680,7 @@ class Agent(Adw.Application):
                     self.confirm_history(provider)
                     return
                 if items and bundle is None:
-                    self.confirm_attachments(items,provider)
+                    self.prepare_attachments(items,provider)
                     return
                 self.catalog.select([pid,model])
                 self.persist()
@@ -670,10 +689,10 @@ class Agent(Adw.Application):
             return
         self.entry.tray.clear()
         self.entry.set_text('')
-        message = prompt
+        message = caption
         if items:
-            message += '\n\nAttached · '+', '.join(i.name for i in items)
-        self.add('You',message)
+            message += ('\n\n' if caption else '')+'Attached · '+', '.join(i.name for i in items)
+        self.add('You',message,items)
         self.last_package = topic
         if task and task['action'] in ('instructions','clarify','clarify_version'):
             self.last_direct = ''
@@ -698,7 +717,16 @@ class Agent(Adw.Application):
         history = self.history+[dict(role='user',content=prompt)]
 
         direct = task is not None
+        policy = permissions.Policy(self.catalog.approval_mode,self.root,self.policy,private=bool(items))
         def approve(task):
+            if job.is_set():
+                return False
+            if policy.automatic(task,direct,root):
+                def progress():
+                    if self.job is job:
+                        self.activity(task['action'])
+                GLib.idle_add(progress)
+                return permissions.AUTO
             decision = []
             GLib.idle_add(self.review,task,decision,job,base,root,direct)
             while not decision:

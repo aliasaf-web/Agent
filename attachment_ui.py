@@ -1,7 +1,61 @@
 """The composer attachment queue. GTK objects stay on the main thread."""
 import threading
-from gi.repository import Gtk, Gdk, GLib, Gio, Pango, GObject
+from gi.repository import Gtk, Gdk, GLib, Gio, Pango, GObject, Adw
 from attachments import Item, MAX_ITEMS, IMAGES
+
+
+def sent_card(card,fetch):
+    name,kind = card['name'],card['kind']
+
+    def load(large):
+        data = fetch(card.get('preview'),large) if fetch else None
+        if data:
+            try:
+                return Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
+            except GLib.Error:
+                pass
+        return None
+
+    if kind=='image' and (thumb:=load(False)):
+        picture = Gtk.Picture(paintable=thumb,alternative_text=name,can_shrink=True)
+        button = Gtk.Button(child=picture,halign=Gtk.Align.END,tooltip_text='Enlarge '+name,
+                            overflow=Gtk.Overflow.HIDDEN,css_classes=['flat','attachment-image'])
+        def enlarge(widget):
+            texture = load(True) or thumb
+            dialog = Adw.Dialog(title=name,content_width=940,content_height=650)
+            view = Adw.ToolbarView()
+            bar = Adw.HeaderBar()
+            view.add_top_bar(bar)
+            image = Gtk.Picture(paintable=texture,alternative_text=name,can_shrink=True)
+            scroll = Gtk.ScrolledWindow(child=image,hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                       vscrollbar_policy=Gtk.PolicyType.NEVER)
+            zoom = Gtk.ToggleButton(icon_name='zoom-original-symbolic',tooltip_text='Actual size')
+            def toggle(button):
+                full = button.get_active()
+                policy = Gtk.PolicyType.AUTOMATIC if full else Gtk.PolicyType.NEVER
+                image.set_can_shrink(not full)
+                scroll.set_policy(policy,policy)
+                button.set_icon_name('zoom-fit-best-symbolic' if full else 'zoom-original-symbolic')
+                button.set_tooltip_text('Fit to window' if full else 'Actual size')
+            zoom.connect('toggled',toggle)
+            bar.pack_start(zoom)
+            view.set_content(scroll)
+            dialog.set_child(view)
+            dialog.present(widget.get_root())
+        button.connect('clicked',enlarge)
+        return button
+
+    row = Gtk.Box(spacing=12,halign=Gtk.Align.END,css_classes=['attachment-file'],tooltip_text=name)
+    icon = {'folder':'folder-symbolic','image':'image-x-generic-symbolic'}.get(kind,'text-x-generic-symbolic')
+    row.append(Gtk.Image(icon_name=icon,pixel_size=28,css_classes=['accent']))
+    info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3)
+    info.append(Gtk.Label(label=name,ellipsize=Pango.EllipsizeMode.MIDDLE,max_width_chars=31,
+                          xalign=0,css_classes=['heading']))
+    detail = 'Preview unavailable' if kind=='image' else card['detail']
+    info.append(Gtk.Label(label=detail,xalign=0,ellipsize=Pango.EllipsizeMode.END,
+                          max_width_chars=31,css_classes=['caption','dim-label']))
+    row.append(info)
+    return row
 
 
 class Tray:
