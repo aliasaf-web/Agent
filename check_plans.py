@@ -2,10 +2,12 @@
 import json
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 from threading import Event
-from unittest.mock import patch
+from unittest.mock import Mock,patch
 
 sys.path.insert(0,'/usr/share/aliasaf-agent')
+import actions
 import engine
 import packages
 import permissions
@@ -37,5 +39,28 @@ def simulate(question,package):
         print('Validated and declined',package,choice.plan.version)
 
 
+def check_empty_version():
+    """Exercise the real dpkg-query output for a known but absent package."""
+    run = packages.command
+    def read_only(args,**options):
+        if args[0]==packages.DPKG:
+            return run([args[0],'--admindir='+folder,*args[1:]],**options)
+        assert args[0]==packages.APT and '--simulate' in args
+        return run(args,**options)
+
+    with TemporaryDirectory() as folder, patch.object(packages,'command',side_effect=read_only):
+        (Path(folder)/'status').write_text(
+            'Package: mpv\nStatus: unknown ok not-installed\nArchitecture: amd64\n\n')
+        for prompt in ('install mpv','install mpv in my pc'):
+            task = actions.direct(prompt,connected=True)
+            assert task==dict(action='install',package='mpv')
+            approve = Mock(return_value=False)
+            assert packages.install(task['package'],approve,Event())=='Installation cancelled.'
+            approve.assert_called_once()
+            assert approve.call_args.args[0]['preview'].startswith('mpv ')
+            print('Reached review with an empty version for',prompt)
+
+
+check_empty_version()
 simulate('install light video player on my pc','mpv')
 simulate('find and install a lightweight text editor','featherpad')

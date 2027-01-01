@@ -52,6 +52,25 @@ class Installation(unittest.TestCase):
         self.allow.assert_not_called()
         self.call.assert_called_once()
 
+    def test_absent_package_does_not_require_a_version(self):
+        for status in ('unknown ok not-installed','unknown ok not-installed\t',
+                       'deinstall ok config-files','deinstall ok config-files\t1.0'):
+            with self.subTest(status=status):
+                self.call.return_value = (0,status)
+                self.assertEqual(packages.status('mpv',latest=True),'mpv is not installed.')
+
+    def test_invalid_status_does_not_start_installation(self):
+        for result in ((2,'unknown ok not-installed'),(0,'install ok installed'),
+                       (0,'install ok installed\t'),(0,'unknown reinstreq not-installed'),
+                       (0,'warning\nunknown ok not-installed'),(0,'unexpected output')):
+            with self.subTest(result=result):
+                self.call.reset_mock()
+                self.call.return_value = result
+                with self.assertRaises(ValueError):
+                    self.install()
+                self.call.assert_called_once()
+                self.allow.assert_not_called()
+
     def test_real_flow_simulated(self):
         self.call.side_effect = [MISSING,SIM,(0,'ok'),PRESENT]
         self.assertEqual(self.install(),'Installed and verified chromium 123.4-1~deb13u1.')

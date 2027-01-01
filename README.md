@@ -4,10 +4,10 @@ A general-purpose AI assistant for conversation, writing, research and tasks tha
 
 ## Install
 
-Close Agent before upgrading. Download [aliasaf-agent_1.2.0_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_1.2.0_all.deb) and run these commands from the download folder.
+Close Agent before upgrading. Download [aliasaf-agent_1.2.1_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_1.2.1_all.deb) and run these commands from the download folder.
 
 ```sh
-sudo apt install ./aliasaf-agent_1.2.0_all.deb
+sudo apt install ./aliasaf-agent_1.2.1_all.deb
 aliasaf-agent
 ```
 

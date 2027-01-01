@@ -489,7 +489,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for response in ('cancel','allow'):
         agent.clear()
         suggestion=call('propose_install',package='mpv',reason=reason)
-        results=[(0,'mpv - simple video player'),(1,'dpkg-query: no packages found matching mpv'),
+        results=[(0,'mpv - simple video player'),(0,'unknown ok not-installed'),
                  (0,'Inst library (1 Debian [amd64])\nInst mpv (2.0-1 Debian [amd64])'),
                  (0,'Package: mpv\nVersion: 2.0-1\nDescription: small video player')]
         present=(0,'install ok installed\t2.0-1')

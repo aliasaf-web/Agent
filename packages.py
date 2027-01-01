@@ -123,13 +123,18 @@ def version(package):
     code,out = command([DPKG,'-W',r'-f=${Status}\t${Version}',checked(package)])
     if code==1 and 'no packages found matching' in out:
         return None
-    status,tab,installed = out.partition('\t')
-    if code or not tab:
+    # An absent package can have an empty Version. command() strips its trailing
+    # tab, so require a version only when dpkg reports an installed package.
+    row = re.fullmatch(r'(?:unknown|install|hold|deinstall|purge) (ok|reinstreq) '
+                       r'([a-z-]+)(?:\t(\S*))?',out)
+    if code or not row:
         raise ValueError('Could not read Debian package status. '+out[-300:])
-    if status.endswith(' ok installed'):
-        return installed
-    if status.endswith((' ok config-files',' ok not-installed')):
+    flag,state,installed = row.groups()
+    if flag=='ok' and state in ('config-files','not-installed'):
         return None
+    if flag=='ok' and state=='installed' and installed:
+        return installed
+    status = out.partition('\t')[0]
     raise ValueError(f'{package} is in an incomplete state ({status}). Check the package manager.')
 
 
