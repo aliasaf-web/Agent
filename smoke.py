@@ -275,7 +275,7 @@ with tempfile.TemporaryDirectory() as tmp:
                           side_effect=iter([call('shell',command='abc-tool --list',
                                                  write='false'),'Checked.'])), \
              patch.object(app.engine,'shell',return_value='Exit 0\ninstalled') as run:
-            agent.entry.set_text('what is installed on this computer')
+            agent.entry.set_text('check which programs are installed')
             agent.send()
             seen = []
             while agent.job:
@@ -299,7 +299,7 @@ with tempfile.TemporaryDirectory() as tmp:
                           side_effect=iter([call('shell',command='touch made.txt',
                                                  write='true'),'Checked.'])), \
              patch.object(app.engine,'shell',return_value='Exit 0\nmade') as run:
-            agent.entry.set_text('make a file')
+            agent.entry.set_text('use the terminal to create made.txt')
             agent.send()
             seen = []
             while agent.job:
