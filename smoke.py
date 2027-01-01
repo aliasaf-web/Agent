@@ -278,6 +278,12 @@ with tempfile.TemporaryDirectory() as tmp:
     while len(tray.items)<3:
         context.iteration(True)
     assert tray.items[-1].preview
+    tray.row.get_last_child().get_last_child().emit('clicked')
+    clipboard.set_content(app.Gdk.ContentProvider.new_for_bytes('image/png',app.GLib.Bytes.new(png())))
+    assert tray.paste()
+    while len(tray.items)<3:
+        context.iteration(True)
+    assert tray.items[-1].preview
     agent.entry.set_text('Compare all three')
     agent.send()
     dialog = agent.win.get_visible_dialog()

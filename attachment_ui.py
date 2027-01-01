@@ -1,6 +1,6 @@
 """The composer attachment queue. GTK objects stay on the main thread."""
 import threading
-from gi.repository import Gtk, Gdk, GLib, Gio, Pango
+from gi.repository import Gtk, Gdk, GLib, Gio, Pango, GObject
 from attachments import Item, MAX_ITEMS, IMAGES
 
 
@@ -73,22 +73,28 @@ class Tray:
         formats = clipboard.get_formats()
         epoch = self.epoch
         files = formats.contain_gtype(Gdk.FileList)
+        # Local GTK sources can advertise a concrete type such as GdkMemoryTexture.
+        texture = next((t for t in formats.get_gtypes() if GObject.type_is_a(t,Gdk.Texture)),None)
+        value_type = Gdk.FileList if files else texture
         def ready(clipboard,res):
             if epoch!=self.epoch or self.working:
                 return
             try:
-                if files:
+                if value_type:
                     value = clipboard.read_value_finish(res)
                     if hasattr(value,'get_value'):
                         value = value.get_value()
-                    self.files(value.get_files())
+                    if files:
+                        self.files(value.get_files())
+                    else:
+                        self.image(value)
                 else:
                     self.image(clipboard.read_texture_finish(res))
             except (AttributeError,GLib.Error):
                 self.report('Could not paste this attachment.')
-        if files:
-            clipboard.read_value_async(Gdk.FileList,GLib.PRIORITY_DEFAULT,None,ready)
-        elif formats.contain_gtype(Gdk.Texture) or formats.contain_mime_type('image/png'):
+        if value_type:
+            clipboard.read_value_async(value_type,GLib.PRIORITY_DEFAULT,None,ready)
+        elif any(mime in formats.get_mime_types() for mime in ('image/png','image/jpeg','image/webp')):
             clipboard.read_texture_async(None,ready)
         else:
             return False
