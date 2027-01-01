@@ -10,8 +10,12 @@ import subprocess
 import tempfile
 
 BWRAP = 'bwrap'
-# Read-only system paths a shell command may need. Anything else is invisible.
-RO = ('/usr','/bin','/sbin','/lib','/lib64','/lib32','/libx32','/etc')
+# Read-only system paths a command may need, then whatever else this machine
+# puts its programs in. The list is a starting point, not a filter: every
+# directory on the session's PATH is added too, and the whole home folder is
+# visible read-only, so an unfamiliar layout still works.
+RO = ('/usr','/bin','/sbin','/lib','/lib64','/lib32','/libx32','/etc','/opt','/nix',
+      '/snap','/usr/local','/var','/run','/boot','/srv','/media','/mnt')
 BASE = ('--die-with-parent','--new-session','--unshare-pid','--unshare-ipc','--unshare-uts')
 EXTRA = ('--unshare-cgroup-try',)
 SELF_TEST = ('/bin/true',)
@@ -28,25 +32,54 @@ def binary():
         return None
 
 
-def build(argv,root,binary_path=None,unshare_cgroup=True,read_only=False):
+def path(value=None):
+    """The PATH a command gets, and the folders it therefore needs mounted."""
+    folders = []
+    for folder in (value or os.environ.get('PATH') or '').split(os.pathsep):
+        if folder.startswith('/') and folder.rstrip('/') and folder not in folders:
+            folders.append(folder)
+    for folder in ('/usr/local/sbin','/usr/local/bin','/usr/sbin','/usr/bin',
+                   '/sbin','/bin','/snap/bin'):
+        if folder not in folders:
+            folders.append(folder)
+    return ':'.join(folders)
+
+
+def visible(root,value=None):
+    """Read-only folders to expose: the system, the home folder and the PATH."""
+    root = str(Path(root).resolve())
+    found = []
+    for item in list(RO)+[os.path.expanduser('~')]+path(value).split(':'):
+        if not item or item in found:
+            continue
+        try:
+            if not Path(item).is_dir():
+                continue
+        except OSError:
+            continue
+        # A folder inside the workspace is already visible through its own mount.
+        if root==item or item.startswith(root.rstrip('/')+'/'):
+            continue
+        found.append(item)
+    return found
+
+
+def build(argv,root,binary_path=None,unshare_cgroup=True,read_only=False,path_value=None):
     """The exact process we would start. Pure, so the shape can be tested."""
     root = str(Path(root).resolve())
+    routing = path(path_value)
     args = [binary_path or binary() or BWRAP]
     args += list(BASE)
     if unshare_cgroup:
         args += list(EXTRA)
-    args += ['--cap-drop','ALL','--clearenv','--setenv','PATH',
-             '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin','--setenv','HOME',root]
+    args += ['--cap-drop','ALL','--clearenv','--setenv','PATH',routing,
+             '--setenv','HOME',root]
     for name in ('USER','LANG','LC_ALL'):
         value = os.environ.get(name)
         if value and '\n' not in value and len(value)<=64:
             args += ['--setenv',name,value]
-    for path in RO:
-        try:
-            if Path(path).exists():
-                args += ['--ro-bind',path,path]
-        except OSError:
-            continue
+    for item in visible(root,path_value):
+        args += ['--ro-bind',item,item]
     args += ['--proc','/proc','--dev','/dev','--tmpfs','/tmp',
              '--ro-bind' if read_only else '--bind',root,root,'--chdir',root,'--']
     return args+list(argv)
@@ -113,8 +146,8 @@ def reset():
     _state.clear()
 
 
-def wrap(argv,root,read_only=False):
+def wrap(argv,root,read_only=False,path=None):  # noqa: A002 - the argument names the command PATH
     """Prefix a command with the sandbox, or return None to run it directly."""
     if not enabled():
         return None
-    return build(argv,root,binary(),_state.get('cgroup',True),read_only)
+    return build(argv,root,binary(),_state.get('cgroup',True),read_only,path)

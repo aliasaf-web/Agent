@@ -11,9 +11,6 @@ import urllib.parse
 import permissions
 import runtime
 
-# A copy that needs more than this belongs in the terminal, not in a review dialog.
-MAX_ITEMS = 2000
-MAX_BYTES = 512 * 1024 * 1024
 OPS = ('move','copy','trash')
 TRASH = 'Trash'
 
@@ -63,8 +60,6 @@ def contents(path):
                 raise ValueError('This folder contains a special file. Use the terminal for that one.')
             total += info.st_size
             items.append((item.relative_to(path),info.st_size))
-            if len(items)>MAX_ITEMS or total>MAX_BYTES:
-                raise ValueError('This folder is too large to copy here. Use the terminal for that one.')
     return tuple(items)
 
 
@@ -214,8 +209,6 @@ def prepare(task,root):
     if reason:
         raise ValueError(reason)
     items = contents(source) if source.is_dir() else ((Path(source.name),info.st_size),)
-    if action=='copy' and not source.is_dir() and info.st_size>MAX_BYTES:
-        raise ValueError('This file is too large to copy here. Use the terminal for that one.')
     if not os.access(destination.parent,os.W_OK | os.X_OK):
         raise ValueError('That folder cannot be changed by your user.')
     return Plan(action,root,source,destination,items,described(source,items))

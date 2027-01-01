@@ -167,8 +167,28 @@ def search(query):
 
 ADMIN = re.compile(r'^\s*sudo\s+(?P<rest>.+)$', re.S)
 BUS = re.compile(r'\b(?:pkexec|doas)\b')
-ADMIN_TIMEOUT = 300
-PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+# A command runs until it finishes or the user stops it. This is only a guard
+# against a runaway that would exhaust memory; it is reported, never silent.
+CEILING = 64 * 1024 * 1024
+# Reading a file that is larger than this in one go would not fit in any model
+# request either, so the model is told the size and the command that would.
+MAX_READ = 16 * 1024 * 1024
+
+
+def command_path():
+    """The PATH this session really has, then the usual places it may miss."""
+    found = []
+    for folder in (os.environ.get('PATH') or '').split(os.pathsep):
+        if folder.startswith('/') and folder not in found:
+            found.append(folder)
+    for folder in ('/usr/local/sbin','/usr/local/bin','/usr/sbin','/usr/bin',
+                   '/sbin','/bin','/snap/bin'):
+        if folder not in found:
+            found.append(folder)
+    return os.pathsep.join(found)
+
+
+PATH = command_path()
 
 
 def elevated(command):
@@ -187,36 +207,36 @@ def elevate_prompt():
 
 
 def shell_command(command, root, write=True):
-    """The exact process and limits for one command. Pure, so it can be tested.
+    """The exact process for one command. Pure, so it can be tested.
 
-    Returns the arguments, whether they are confined, the time budget, whether a
-    password prompt is involved, and whether the run is locked read-only.
+    Returns the arguments, whether they are confined, whether a password prompt
+    is involved, and whether the run is locked read-only. There is no time
+    budget: a command runs until it finishes or the user stops it.
     """
     rest = elevated(command)
     ask = elevate_prompt()
     if rest and ask:
         # sudo cannot ask a windowed app for a password, polkit can.
-        return [ask,'--disable-internal-agent','/bin/sh','-c',rest], False, ADMIN_TIMEOUT, True, False
+        return [ask,'--disable-internal-agent','/bin/sh','-c',rest], False, True, False
     direct = ['/bin/sh','-c',command]
     # A command that raises polkit itself needs the session bus, which the sandbox cannot provide.
     if rest or BUS.search(command):
         # sudo and polkit both need the session; a sandboxed run has no terminal.
-        return direct, False, 30, bool(rest), False
+        return direct, False, bool(rest), False
     locked = not write and sandbox.readonly()
-    wrapper = sandbox.wrap(direct,root,read_only=locked)
-    return (wrapper or direct), wrapper is not None, 30, bool(rest), locked
+    wrapper = sandbox.wrap(direct,root,read_only=locked,path=PATH)
+    return (wrapper or direct), wrapper is not None, bool(rest), locked
 
 
 def shell(command, root, stop, write=True):
     env = {k:os.environ[k] for k in ('HOME','LANG','USER') if k in os.environ}
     env['PATH'] = PATH
-    args, confined, budget, asked, locked = shell_command(command,root,write)
+    args, confined, asked, locked = shell_command(command,root,write)
     ask = args[0] if asked else ''
     rest = elevated(command)
     with subprocess.Popen(args, cwd=root, env=env,
                           start_new_session=True, stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
-        end = time.monotonic()+budget
         output = bytearray()
         try:
             with selectors.DefaultSelector() as sel:
@@ -224,21 +244,19 @@ def shell(command, root, stop, write=True):
                 while True:
                     if stop.is_set():
                         return 'Command stopped.'
-                    if time.monotonic()>=end:
-                        return f'Command timed out after {budget} seconds.'
                     if sel.select(.1):
-                        block = os.read(proc.stdout.fileno(), 4096)
+                        block = os.read(proc.stdout.fileno(), 65536)
                         if not block:
                             # EOF may precede process exit. Never poll a permanently readable fd.
                             while proc.poll() is None:
                                 if stop.wait(.1):
                                     return 'Command stopped.'
-                                if time.monotonic()>=end:
-                                    return f'Command timed out after {budget} seconds.'
                             break
                         output.extend(block)
-                        if len(output) > LIMIT:
-                            return 'Output limit reached. Command stopped.\n'+output[:LIMIT].decode(errors='replace')
+                        if len(output) > CEILING:
+                            return (f'Command stopped after {CEILING // (1024 * 1024)} MB of output.\n'
+                                    'Redirect it to a file and read part of it if you need more.\n'
+                                    +output[:CEILING].decode(errors='replace'))
             text = f'Exit {proc.returncode}\n'+output.decode(errors='replace')
             if ask and rest and args[0]==ask and proc.returncode in (126,127):
                 text += ('\nThe administrator prompt was dismissed or unavailable,'
@@ -344,9 +362,11 @@ def perform(task, root, stop,automatic=False):
         return 'Created '+str(path.relative_to(root))
     if not path.is_file():
         raise ValueError('Select a regular file')
-    with path.open(encoding='utf-8') as f:
-        data = f.read(LIMIT+1)
-    return data[:LIMIT]+('… [truncated]' if len(data)>LIMIT else '')
+    size = path.stat().st_size
+    if size > MAX_READ:
+        raise ValueError(f'This file is {size // (1024 * 1024)} MB. Use read on a smaller file,'
+                         ' or a command such as head, tail or grep to read part of it.')
+    return path.read_text(encoding='utf-8',errors='replace')
 
 
 def parse(text):

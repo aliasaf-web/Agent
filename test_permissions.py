@@ -59,14 +59,21 @@ class PermissionTests(unittest.TestCase):
 
     def test_sensitive_paths(self):
         (self.root/'link').symlink_to(self.note)
-        for target in ('../outside','/etc/passwd','.env','team/.ssh/id_rsa','link',
-                       'credentials.json','server.pem','tokens.txt','api-key.txt'):
+        for target in ('../outside','/etc/passwd','link'):
             for mode in pm.MODES:
                 self.assertFalse(self.allow(mode,'read',path=target),target)
                 self.assertFalse(self.allow(mode,'create',path=target),target)
+        # A dotfile in the workspace is an ordinary file: no name decides.
+        (self.root/'team'/'.ssh').mkdir(parents=True)
+        for target in ('.env','team/.ssh/id_rsa','credentials.json','api-key.txt','.gitignore'):
+            (self.root/target).parent.mkdir(parents=True,exist_ok=True)
+            (self.root/target).write_text('x')
+            for mode in ('balanced','autonomous'):
+                self.assertTrue(self.allow(mode,'read',path=target),target)
         self.assertFalse(self.allow('autonomous','edit',path='note.txt',new=''))
         self.assertFalse(self.allow('autonomous','create',path='file.desktop'))
-        self.assertFalse(self.allow('autonomous','attached',preview=str(self.root/'credentials.json')))
+        # An attached file you handed over is readable; its name is not a verdict.
+        self.assertTrue(self.allow('autonomous','attached',preview=str(self.root/'credentials.json')))
 
     def test_scope(self):
         policy = pm.Policy('balanced',self.root,self.config)

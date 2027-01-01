@@ -70,9 +70,7 @@ class Prepare(Base):
             (dict(action='move',path='link',to='x'),'not a link'),
             (dict(action='move',path='missing.pdf',to='x'),'not in the workspace'),
             (dict(action='copy',path='Report.pdf',to='NoFolder/Copy.pdf'),'does not exist'),
-            (dict(action='trash',path='.hidden'),'hidden'),
         ]
-        (self.work/'.hidden').write_text('secret')
         for task,expected in cases:
             with self.assertRaises(ValueError) as caught:
                 files.prepare(task,self.work)
@@ -90,16 +88,13 @@ class Prepare(Base):
             self.prepare(action='copy',path='Report.pdf',to='Report.pdf')
         self.assertIn('same',str(caught.exception))
 
-    def test_oversized_folders_are_refused(self):
+    def test_a_large_folder_is_planned_not_refused(self):
         tree = self.work/'Tree'
         tree.mkdir()
-        for number in range(4):
+        for number in range(40):
             (tree/f'{number}.txt').write_text('x')
-        with patch.object(files,'MAX_ITEMS',2):
-            with self.assertRaises(ValueError) as caught:
-                self.prepare(action='copy',path='Tree',to='Copy')
-        self.assertIn('too large',str(caught.exception))
-        self.assertFalse((self.work/'Copy').exists())
+        plan = self.prepare(action='copy',path='Tree',to='Copy')
+        self.assertEqual(len(plan.items),40)
 
 
 class Recycle(Base):
@@ -153,11 +148,14 @@ class Policy(Base):
         for mode in permissions.MODES:
             self.assertTrue(self.reason(mode,action='trash',path='Report.pdf'))
 
-    def test_sensitive_or_outside_paths_are_refused(self):
-        for task in (dict(action='copy',path='.env',to='x'),
-                     dict(action='copy',path='Report.pdf',to='.ssh/key'),
-                     dict(action='copy',path='../Report.pdf',to='x')):
+    def test_outside_paths_are_refused_and_dotfiles_are_ordinary(self):
+        for task in (dict(action='copy',path='../Report.pdf',to='x'),
+                     dict(action='copy',path='/etc/passwd',to='x')):
             self.assertTrue(self.reason('autonomous',**task),task)
+        # A dotfile in your own workspace is a file, not a suspicion.
+        (self.work/'.ssh').mkdir()
+        self.assertEqual(self.reason('autonomous',action='copy',path='.env',to='x'),'')
+        self.assertEqual(self.reason('autonomous',action='copy',path='Report.pdf',to='.ssh/key'),'')
 
     def test_advice_raises_the_bar_for_copies(self):
         policy = permissions.Policy('autonomous',self.work,{'shell':True},advice=True)

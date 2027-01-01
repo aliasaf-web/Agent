@@ -86,7 +86,7 @@ class Detection(unittest.TestCase):
              patch.object(Path,'read_text',side_effect=OSError('missing')):
             probed = facts.probe()
             self.assertEqual(probed['managers'],[])
-            self.assertIn('none detected',facts.summary(probed))
+            self.assertIn('not identified here',facts.summary(probed))
             self.assertIn(facts.UNKNOWN,facts.describe(probed))
 
 
@@ -98,14 +98,14 @@ class Wording(unittest.TestCase):
         self.assertIn('GNOME',line)
         self.assertNotIn('Debian',line)
         self.assertNotIn('apt',line)
-        self.assertIn('package manager: none detected',facts.summary(info(())))
+        self.assertIn('package manager: not identified here',facts.summary(info(())))
 
     def test_describe_names_family_and_gaps(self):
         text = facts.describe(info(('apt',)))
         self.assertIn('Distribution family: debian',text)
         self.assertIn('Package managers: apt',text)
         self.assertIn('Elevation: pkexec',text)
-        self.assertIn('none detected',facts.describe(info((),release='')))
+        self.assertIn('none of the known ones',facts.describe(info((),release='')))
 
 
 if __name__ == '__main__':

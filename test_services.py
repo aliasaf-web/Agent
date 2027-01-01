@@ -1,4 +1,4 @@
-"""System services: only where systemd is really running, and never silently."""
+"""System services: whichever manager answers here, and never silently."""
 import threading
 import unittest
 from unittest.mock import patch
@@ -17,11 +17,12 @@ class Units(unittest.TestCase):
         services.reset()
         self.addCleanup(services.reset)
 
-    def available(self,client='',init='systemd',bus=True):
+    def available(self,client='',init='systemd',bus=True,other=None):
         services.reset()
         with patch.object(services,'systemctl',return_value=client),\
                 patch.object(services.facts,'init',return_value=init),\
-                patch.object(services,'reachable',return_value=bus):
+                patch.object(services,'reachable',return_value=bus),\
+                patch.object(services.shutil,'which',return_value=other):
             return services.available()
 
     def test_available_follows_the_probed_init(self):
@@ -29,6 +30,16 @@ class Units(unittest.TestCase):
         self.assertFalse(self.available('/usr/bin/systemctl',init=''))
         self.assertFalse(self.available(''))
         self.assertFalse(self.available('/usr/bin/systemctl',bus=False))
+
+    def test_any_init_that_answers_is_offered(self):
+        # No systemd here: rc-service or service answers instead of nothing.
+        self.assertTrue(self.available('',init='',other='/sbin/rc-service'))
+        self.assertTrue(self.available('',init='',other='/usr/sbin/service'))
+        services.reset()
+        with patch.object(services,'systemctl',return_value=''),\
+                patch.object(services.shutil,'which',
+                             side_effect=lambda name: '/sbin/rc-service' if name=='rc-service' else None):
+            self.assertEqual(services.command('networking'),['/sbin/rc-service','networking','status'])
 
     def test_a_manager_without_a_bus_is_not_offered(self):
         services.reset()
@@ -53,7 +64,8 @@ class Units(unittest.TestCase):
                 services.checked(name)
 
     def status(self,code,out):
-        with patch.object(services,'systemctl',return_value='/usr/bin/systemctl'),\
+        with patch.object(services,'backend',return_value='systemd'),\
+                patch.object(services,'systemctl',return_value='/usr/bin/systemctl'),\
                 patch.object(services,'run',return_value=(code,out)):
             return services.status('NetworkManager')
 
@@ -68,14 +80,16 @@ class Units(unittest.TestCase):
             self.status(0,'')
 
     def test_status_uses_no_elevation(self):
-        with patch.object(services,'systemctl',return_value='/usr/bin/systemctl'),\
+        with patch.object(services,'backend',return_value='systemd'),\
+                patch.object(services,'systemctl',return_value='/usr/bin/systemctl'),\
                 patch.object(services,'run',return_value=(0,SAMPLE)) as run:
             services.status('NetworkManager')
         self.assertEqual(run.call_args.args[0][:3],
                          ['/usr/bin/systemctl','--no-pager','--full'])
 
     def control(self,*answers):
-        with patch.object(services,'systemctl',return_value='/usr/bin/systemctl'),\
+        with patch.object(services,'backend',return_value='systemd'),\
+                patch.object(services,'systemctl',return_value='/usr/bin/systemctl'),\
                 patch.object(services,'run',side_effect=list(answers)) as run:
             return services.control('NetworkManager','restart'),run
 
@@ -100,18 +114,22 @@ class Units(unittest.TestCase):
 
     def test_only_three_changes_exist(self):
         for change in ('enable','disable','mask','/bin/sh'):
-            with self.assertRaises(ValueError,msg=change):
+            with self.assertRaises(ValueError,msg=change), \
+                 patch.object(services,'backend',return_value='systemd'):
                 services.control('NetworkManager',change)
         self.assertEqual(services.CHANGES,('start','stop','restart'))
 
     def test_a_missing_client_is_reported_not_crashed(self):
-        with patch.object(services,'systemctl',return_value=''):
+        services.reset()
+        with patch.object(services,'systemctl',return_value=''),\
+                patch.object(services.shutil,'which',return_value=None):
             with self.assertRaises(ValueError) as caught:
                 services.control('NetworkManager','restart')
-        self.assertIn('does not provide systemctl',str(caught.exception))
+        self.assertIn('does not provide a service manager',str(caught.exception))
 
     def test_describe_is_one_line_for_the_dialog(self):
-        with patch.object(services,'systemctl',return_value='/usr/bin/systemctl'),\
+        with patch.object(services,'backend',return_value='systemd'),\
+                patch.object(services,'systemctl',return_value='/usr/bin/systemctl'),\
                 patch.object(services,'run',return_value=(0,SAMPLE)):
             self.assertEqual(services.describe('NetworkManager'),
                              'NetworkManager · active (running) since Thu 2027-01-01 09:00:00 GMT; 2h ago')

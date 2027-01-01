@@ -1,5 +1,6 @@
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -64,7 +65,11 @@ class Test(unittest.TestCase):
 
     def test_command(self):
         self.assertEqual(self.act(action='shell',command='printf ok',write='false'),'Exit 0\nok')
-        self.assertIn('limit',self.act(action='shell',command='yes',write='false'))
+        # No time wall: a command that takes its time is allowed to finish.
+        started = time.monotonic()
+        self.assertEqual(self.act(action='shell',command='sleep 2; printf done',write='false'),
+                         'Exit 0\ndone')
+        self.assertGreaterEqual(time.monotonic()-started,2)
 
     def test_reject(self):
         for value in ('{"action":"remove"}','{"action":"read","path":12}'):

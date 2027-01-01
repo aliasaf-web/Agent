@@ -204,7 +204,7 @@ class Sources(unittest.TestCase):
         self.assertIn('sudo apt install ./example.deb\n  second command',result)
         for word in ('javascript','Hidden','Noise'):
             self.assertNotIn(word,result)
-        connection.assert_called_once_with('github.com',timeout=12)
+        connection.assert_called_once_with('github.com',port=443,timeout=None)
         connection.return_value.request.assert_called_once()
 
     def test_an_irrelevant_result_is_not_returned(self):
@@ -237,7 +237,7 @@ class Sources(unittest.TestCase):
 
 
 class Deadline(unittest.TestCase):
-    """A page read is bounded by wall clock, not by one tcp round trip."""
+    """A page read ends when the page ends, or when the user stops it."""
 
     class Stream:
         def __init__(self,chunks):
@@ -245,37 +245,43 @@ class Deadline(unittest.TestCase):
         def read1(self,size):
             return self.chunks.pop(0) if self.chunks else b''
 
-    def test_stop_and_expired_budget_fail_before_reading(self):
+    def test_stop_fails_before_reading(self):
         stop = threading.Event()
         stop.set()
         with self.assertRaises(ValueError) as caught:
-            webpage.body(self.Stream([b'x']),stop,time.monotonic()+5)
+            webpage.body(self.Stream([b'x']),stop)
         self.assertEqual(str(caught.exception),webpage.STOPPED)
-        with self.assertRaises(ValueError) as caught:
-            webpage.body(self.Stream([b'x']),None,time.monotonic()-1)
-        self.assertEqual(str(caught.exception),webpage.TOO_SLOW)
 
-    def test_trickle_cannot_extend_the_budget(self):
-        with patch('webpage.time.monotonic',side_effect=iter(range(1000))):
-            with self.assertRaises(ValueError) as caught:
-                webpage.body(self.Stream([b'x']*200),None,10)
-        self.assertEqual(str(caught.exception),webpage.TOO_SLOW)
+    def test_a_slow_page_is_read_to_the_end(self):
+        # No wall clock: however many pieces a server sends, all of them arrive.
+        self.assertEqual(webpage.body(self.Stream([b'x']*500),None),b'x'*500)
 
-    def test_socket_timeout_becomes_a_deadline_message(self):
+    def test_a_silent_server_is_reported(self):
         stream = self.Stream([])
         stream.read1 = Mock(side_effect=TimeoutError)
         with self.assertRaises(ValueError) as caught:
-            webpage.body(stream,None,time.monotonic()+5)
+            webpage.body(stream,None)
         self.assertEqual(str(caught.exception),webpage.TOO_SLOW)
+
+    def test_a_local_page_is_confirmed_not_refused(self):
+        for url in ('http://localhost:8000/x','http://10.0.0.5/','https://router.lan/',
+                    'https://192.168.1.10/docs'):
+            self.assertTrue(webpage.local(url),url)
+        for url in ('https://example.org/a','https://github.com/x'):
+            self.assertFalse(webpage.local(url),url)
+        # A plain address and any port are accepted now; only credentials are not.
+        self.assertEqual(webpage.address('http://example.org:8080/a'),('example.org','/a','http',8080))
+        with self.assertRaises(ValueError):
+            webpage.address('https://user:pass@example.org/')
 
     def test_single_shot_stub_keeps_its_contract(self):
         stub = Mock(spec=['read'])
         stub.read.return_value = b'plain'
-        self.assertEqual(webpage.body(stub,None,time.monotonic()+5),b'plain')
+        self.assertEqual(webpage.body(stub,None),b'plain')
         stub.read.return_value = b'x'*9
         with patch('webpage.MAX_PAGE',8):
             with self.assertRaises(ValueError):
-                webpage.body(stub,None,time.monotonic()+5)
+                webpage.body(stub,None)
 
     @patch('webpage.PublicConnection')
     def test_stop_closes_an_open_read(self,connection):

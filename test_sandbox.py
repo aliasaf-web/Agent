@@ -114,7 +114,7 @@ class Shell(unittest.TestCase):
         self.stop = threading.Event()
 
     def test_wrapped_arguments_are_used(self):
-        def wrap(argv,root,read_only=False):
+        def wrap(argv,root,read_only=False,path=None):
             return ['/usr/bin/env','INSIDE_SANDBOX=1']+list(argv)
         with patch.object(sandbox,'wrap',side_effect=wrap) as called:
             result = engine.shell('printf %s "$INSIDE_SANDBOX"',self.root,self.stop)

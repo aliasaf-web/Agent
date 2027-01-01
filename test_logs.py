@@ -40,7 +40,8 @@ class Logs(unittest.TestCase):
         with patch.object(logs,'journal_ok',return_value=True):
             self.assertEqual(logs.source(),'system journal')
         logs.reset()
-        with patch.object(logs,'journal',return_value=''),patch.object(logs,'TEXT',('/nope',)):
+        with patch.object(logs,'journal',return_value=''),patch.object(logs,'TEXT',('/nope',)), \
+             patch.object(logs,'dmesg',return_value=''):
             self.assertFalse(logs.available())
             with self.assertRaises(ValueError) as caught:
                 logs.read('')

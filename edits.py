@@ -7,9 +7,6 @@ import stat
 import tempfile
 import runtime
 
-MAX_BYTES = 1_000_000
-
-
 @dataclass(frozen=True)
 class Edit:
     path: Path
@@ -50,10 +47,10 @@ def prepare(root,task):
     if not os.access(path.parent,os.W_OK | os.X_OK):
         raise ValueError('Choose a file in a folder you can write to.')
     info = path.stat()
-    if (not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or info.st_size>MAX_BYTES
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink!=1
             or info.st_uid!=os.getuid() or info.st_mode & (stat.S_ISUID | stat.S_ISGID)
             or not os.access(path,os.W_OK)):
-        raise ValueError('Choose a writable text file you own, up to 1 MB, without hard links.')
+        raise ValueError('Choose a writable text file you own, without hard links.')
     before = path.read_bytes()
     text = before.decode('utf-8')
     old,new = task['old'],task['new']
@@ -61,8 +58,6 @@ def prepare(root,task):
         raise ValueError('The original passage must match exactly once and the new text must differ.')
     replaced = text.replace(old,new,1)
     after = replaced.encode('utf-8')
-    if len(after)>MAX_BYTES:
-        raise ValueError('The edited file would exceed 1 MB.')
     diff = '\n'.join(difflib.unified_diff(text.splitlines(),replaced.splitlines(),
                      fromfile='Original',tofile='Proposed',lineterm=''))
     if not diff or len(diff)>32000:

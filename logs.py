@@ -5,7 +5,10 @@ import shutil
 import subprocess
 
 # Any of these is read when no journal answers. Only plain text is ever opened.
-TEXT = ('/var/log/syslog','/var/log/messages','/var/log/daemon.log','/var/log/kern.log')
+# The last resort is the kernel ring buffer, which needs no file at all.
+TEXT = ('/var/log/syslog','/var/log/messages','/var/log/daemon.log','/var/log/kern.log',
+        '/var/log/system.log','/var/log/current','/var/log/everything/current',
+        '/var/log/nginx/error.log')
 LINES = 200
 SHOWN = 120
 TAIL = 262_144
@@ -59,12 +62,21 @@ def texts():
     return found
 
 
+def dmesg():
+    try:
+        return shutil.which('dmesg') or ''
+    except OSError:
+        return ''
+
+
 def source():
     """What would answer here, so the app can decide whether to offer the tool."""
     if journal_ok():
         return 'system journal'
     found = texts()
-    return f'{found[0].name} log' if found else ''
+    if found:
+        return f'{found[0].name} log'
+    return 'kernel ring buffer' if dmesg() else ''
 
 
 def available():
@@ -98,6 +110,23 @@ def _journal():
     return result.stdout,'system journal'
 
 
+def _dmesg():
+    """The kernel ring buffer answers on a machine with no log file at all."""
+    binary = dmesg()
+    if not binary:
+        return '',''
+    try:
+        result = subprocess.run([binary,'--color=never'],stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                                encoding='utf-8',errors='replace',cwd='/',timeout=TIMEOUT,
+                                env={'LC_ALL':'C','PATH':'/usr/bin:/bin:/sbin'})
+    except (OSError,subprocess.SubprocessError):
+        return '',''
+    if result.returncode or not (result.stdout or '').strip():
+        return '',''
+    return result.stdout,'kernel ring buffer'
+
+
 def _text():
     for path in texts():
         try:
@@ -112,7 +141,7 @@ def _text():
         if total>TAIL:
             text = text.partition('\n')[2]
         return text,f'{path.name} log'
-    return '',''
+    return _dmesg()
 
 
 def read(query,stop=None):

@@ -9,7 +9,8 @@ SPECS = {
     'search': ('Find pages on the web. Write the query yourself; choose and read the sources you trust'
                ' with page. Nothing is preselected for you.',
                {'query':'Public search terms'}),
-    'page': ('Read a public HTTPS page with its links. Prefer original sources. Do not repeat a page already supplied as evidence.',
+    'page': ('Read a web page with its links, including an address on this machine or this'
+             ' network. Prefer original sources. Do not repeat a page already supplied as evidence.',
              {'url':'Exact source URL'}),
     'list': ('List a folder in the workspace.', {'path':'Relative folder or . for the workspace'}),
     'find': ('Find filenames recursively.', {'path':'Relative folder', 'query':'Name fragment or *.extension'}),

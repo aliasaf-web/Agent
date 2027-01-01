@@ -13,7 +13,8 @@ FAMILIES = {
     'alpine': ('alpine','postmarketos'),
     'gentoo': ('gentoo','funtoo'),
 }
-# Binaries that must all exist before a manager can be used.
+# Binaries that must all exist before a manager is named. Identification only:
+# a manager missing from here is still usable through the shell.
 MANAGERS = (('apt',('apt-get','apt-cache','dpkg-query','dpkg')),
             ('dnf',('dnf',)),
             ('yum',('yum',)),
@@ -21,7 +22,15 @@ MANAGERS = (('apt',('apt-get','apt-cache','dpkg-query','dpkg')),
             ('pacman',('pacman',)),
             ('apk',('apk',)),
             ('xbps-install',('xbps-install',)),
-            ('eopkg',('eopkg',)))
+            ('eopkg',('eopkg',)),
+            ('nix',('nix-env',)),
+            ('nix profile',('nix',)),
+            ('guix',('guix',)),
+            ('portage',('emerge',)),
+            ('flatpak',('flatpak',)),
+            ('snap',('snap',)),
+            ('homebrew',('brew',)),
+            ('pkg',('pkg',)))
 UNKNOWN = 'unknown'
 
 
@@ -143,7 +152,7 @@ def summary(info=None):
     if info['arch']:
         parts.append(info['arch'])
     parts.append('package manager: '+', '.join(info['managers']) if info['managers']
-                 else 'package manager: none detected')
+                 else 'package manager: not identified here, probe with command -v')
     if info['session']['desktop'] or info['session']['type']:
         parts.append('desktop: '+' '.join(
             value for value in (info['session']['desktop'],info['session']['type']) if value))
@@ -158,7 +167,7 @@ def describe(info=None):
              'Distribution family: '+(info['system']['family'] or UNKNOWN)+
              ' · id: '+(info['system']['id'] or UNKNOWN),
              'Package managers: '+', '.join(info['managers']) if info['managers']
-             else 'Package managers: none detected',
+             else 'Package managers: none of the known ones, probe with command -v for others',
              'Elevation: '+(info['elevation'] or 'none detected')+
              ' · init: '+(info['init'] or UNKNOWN)+
              ' · container: '+(info['container'] or 'no')]

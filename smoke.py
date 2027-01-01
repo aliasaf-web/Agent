@@ -7,6 +7,7 @@ from unittest.mock import patch
 sys.path.insert(0,'/usr/share/aliasaf-agent')
 import app
 import sandbox
+import webpage
 import toolkit
 from gi.repository import Gio
 from test_attachments import png, pdf
@@ -303,6 +304,62 @@ with tempfile.TemporaryDirectory() as tmp:
         assert run.call_args.kwargs['write'] is False,run.call_args
         # The result came back to the model, so it can report what happened.
         assert 'installed' in str(chat.call_args_list[-1])
+    # No wall clock: a command that takes its time is allowed to finish.
+    agent.clear()
+    with patch.object(app.engine,'chat',
+                      side_effect=iter([call('shell',command='sleep 3; echo late',
+                                             write='false'),'Done.'])):
+        agent.entry.set_text('check the terminal is not cut short')
+        agent.send()
+        while agent.job:
+            context.iteration(True)
+    assert 'late' in str(agent.transcript)
+    # A dotfile in your own workspace is an ordinary file, not a reason to ask.
+    set_mode(2)
+    with patch.object(app.pv,'chat',side_effect=iter([
+            call('create',path='.gitignore',content='build/'),'Saved.'])):
+        agent.entry.set_text('create .gitignore')
+        agent.send()
+        seen = []
+        while agent.job:
+            context.iteration(True)
+            dialog = agent.win.get_visible_dialog()
+            if dialog:
+                seen.append(dialog.get_heading())
+                dialog.emit('response','allow')
+                dialog.force_close()
+    assert not seen,seen
+    assert (Path(tmp)/'.gitignore').read_text()=='build/'
+    # A page on this machine asks once; a public one does not.
+    set_mode(1)
+    agent.policy['web'] = True
+    local = 'http://192.168.1.10/status'
+    with patch.object(webpage,'read',return_value=local+'\nRouter is up.') as fetch:
+        agent.clear()
+        with patch.object(app.engine,'chat',side_effect=iter([call('page',url=local),'It is up.'])):
+            agent.entry.set_text('read my router status page')
+            agent.send()
+            seen = []
+            while agent.job:
+                context.iteration(True)
+                dialog = agent.win.get_visible_dialog()
+                if not dialog:
+                    continue
+                seen.append(dialog.get_heading())
+                assert 'own network' in dialog.get_body(),dialog.get_body()
+                dialog.emit('response','allow')
+                dialog.force_close()
+        assert 'Read this web page?' in seen,seen
+        fetch.assert_called_once()
+    # No phrase takes a request away from a connected model any more.
+    agent.clear()
+    agent.policy['local'] = True
+    with patch.object(app.pv,'chat',side_effect=iter(['Only I decide that.'])) as chat:
+        agent.entry.set_text('show my downloads')
+        agent.send()
+        while agent.job:
+            context.iteration(True)
+    chat.assert_called_once()
     # A real change is what asks, and the dialog says so.
     for mode,ask in ((1,True),(2,False)):
         set_mode(mode)

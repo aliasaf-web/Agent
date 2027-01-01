@@ -4,6 +4,7 @@ import re
 from urllib.parse import unquote
 
 import sandbox
+import webpage
 
 MODES = ('ask','balanced','autonomous')
 LABELS = ('Ask always','Balanced','Autonomous')
@@ -59,8 +60,6 @@ def path_reason(path):
     try:
         if not path.is_absolute() or path.resolve()!=path:
             return 'This path uses a link or an indirect location.'
-        if any(sensitive_name(part) for part in path.parts[1:]):
-            return 'The path contains a hidden or potentially sensitive name.'
         if len(path.parts)<2 or path.parts[1] in ('etc','sys','proc','dev','boot','usr','var','run'):
             return 'This is a system location.'
         if path.is_file():
@@ -125,6 +124,8 @@ class Policy:
         if action in ('search','page'):
             self.web_seen = True
             value = unquote(task.get('url',task.get('query','')))
+            if action=='page' and webpage.local(task.get('url','')):
+                return 'This address is on your own network or an insecure connection. Confirm the request.'
             if self.private and not direct:
                 return 'This request also uses local data. Check what will go online.'
             if sensitive_text(value) or re.search(r'[\r\n@]|/(?:home|root|Users)/|[a-zA-Z0-9_=-]{80,}',value):

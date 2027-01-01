@@ -716,7 +716,9 @@ class Agent(Adw.Application):
         base = ''
         try:
             connected = self.catalog.valid(self.catalog.active)
-            task = None if items else actions.direct(prompt,connected=connected,quick_web=self.policy['web'])
+            # A shortcut is only for a request no model can answer. With a model
+            # selected, every request goes to it: no phrase decides in advance.
+            task = None if (items or connected) else actions.direct(prompt,quick_web=self.policy['web'])
             if task:
                 task,root = actions.target(task,self.root,self.places)
                 if 'path' in task:

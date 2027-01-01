@@ -113,19 +113,21 @@ class Release(unittest.TestCase):
         policy = permissions.Policy('balanced',self.root,dict(local=False,shell=True))
         reason = lambda **args:policy.reason(args,False,self.root)
         self.assertFalse(reason(action='create',path='cookie-recipe.txt',content='Mix the flour.'))
-        self.assertIn('sensitive',reason(action='read',path='cookies.txt'))
+        # No file name is suspicious any more: a cookie file is a file.
+        self.assertFalse(reason(action='read',path='cookies.txt'))
         self.assertIn('local data',reason(action='search',query='photos'))
         self.assertIn('external content',reason(action='list',path='.'))
+        # The name rule survives only for attachments, which are sent to a provider.
         for name in ('my-cookies.sqlite','cookie.json','.cookie','cookie-recipe.pem','secrets.txt'):
             self.assertTrue(permissions.sensitive_name(name))
 
-    def test_terminal_stop_timeout_and_eof(self):
+    def test_terminal_stop_and_eof(self):
         self.stop.set()
         self.assertEqual(engine.shell('true',self.root,self.stop),'Command stopped.')
         self.stop.clear()
         self.assertEqual(engine.shell('exec 1>&- 2>&-; sleep 0.1',self.root,self.stop),'Exit 0\n')
-        with patch.object(engine.time,'monotonic',side_effect=[0,32]):
-            self.assertIn('timed out',engine.shell('true',self.root,self.stop))
+        # There is no wall clock to hit: a slow command runs until it ends.
+        self.assertEqual(engine.shell('sleep 1; printf late',self.root,self.stop),'Exit 0\nlate')
 
     def test_settings_sync_and_cleanup(self):
         cat = providers.Catalogue({})

@@ -96,16 +96,15 @@ class Planning(unittest.TestCase):
 
     def test_an_elevated_command_uses_the_desktop_prompt(self):
         with patch.object(engine,'elevate_prompt',return_value='/usr/bin/pkexec'):
-            args,confined,budget,asked,locked = engine.shell_command(
+            args,confined,asked,locked = engine.shell_command(
                 'sudo dnf install -y mpv',Path.cwd(),write=True)
             plain = engine.shell_command('ls',Path.cwd(),write=False)
         self.assertEqual(args,['/usr/bin/pkexec','--disable-internal-agent','/bin/sh','-c',
                                'dnf install -y mpv'])
         self.assertFalse(confined)
         self.assertTrue(asked)
-        self.assertGreater(budget,60)
+        self.assertFalse(plain[2])
         self.assertFalse(plain[3])
-        self.assertEqual(plain[2],30)
 
     def test_a_command_without_the_write_flag_may_change_files(self):
         task = toolkit.validate(dict(action='shell',command='abc-tool --list'))
@@ -125,7 +124,7 @@ class Planning(unittest.TestCase):
 
     def test_commands_are_confined_when_they_do_not_need_root(self):
         with patch.object(engine.sandbox,'wrap',return_value=['/usr/bin/bwrap','x']) as wrap:
-            args,confined,budget,asked,locked = engine.shell_command('ls -l',Path.cwd(),write=True)
+            args,confined,asked,locked = engine.shell_command('ls -l',Path.cwd(),write=True)
         wrap.assert_called_once()
         self.assertEqual(args,['/usr/bin/bwrap','x'])
         self.assertTrue(confined)

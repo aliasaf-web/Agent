@@ -40,11 +40,44 @@ def reachable():
     return out.strip() in STATES or code==0
 
 
+# Other init systems answer through their own program. Probed, never assumed.
+BACKENDS = (('rc-service','openrc'),('sv','runit'),('service','sysv'))
+CONTROL = {'systemd':('start','stop','restart')}
+
+
+def backend():
+    """Which program on this machine can answer about services."""
+    if 'backend' not in _PROBE:
+        found = ''
+        if systemctl() and facts.init()=='systemd' and reachable():
+            found = 'systemd'
+        else:
+            for program,kind in BACKENDS:
+                if shutil.which(program):
+                    found = kind
+                    break
+        _PROBE['backend'] = found
+    return _PROBE['backend']
+
+
 def available():
-    """Only where the probed init really is systemd, with a manager we can reach."""
-    if 'ok' not in _PROBE:
-        _PROBE['ok'] = bool(systemctl()) and facts.init()=='systemd' and reachable()
-    return _PROBE['ok']
+    """Where some service manager here can actually answer."""
+    return bool(backend())
+
+
+def command(unit,change=None):
+    """The exact program and arguments for one service, in this machine's dialect."""
+    kind = backend()
+    if kind=='systemd':
+        return [systemctl()]+(['--no-pager','--full'] if change is None else [])+(
+            ['status',unit] if change is None else [change,unit])
+    if kind=='openrc':
+        return [shutil.which('rc-service'),unit,'status' if change is None else change]
+    if kind=='runit':
+        return [shutil.which('sv'),'status' if change is None else change,unit]
+    if kind=='sysv':
+        return [shutil.which('service'),unit,'status' if change is None else change]
+    raise ValueError('This computer does not provide a service manager Agent can use.')
 
 
 def checked(name):
@@ -62,20 +95,20 @@ def run(args,timeout=TIMEOUT):
     return result.returncode,(result.stdout or '').strip()
 
 
-def _status(unit):
-    try:
-        return run([systemctl(),'--no-pager','--full','status',unit])
-    except subprocess.TimeoutExpired:
-        raise ValueError('The service manager did not answer in time.') from None
-
-
 def active(line):
     return ' '.join(line.split()[1:])[:120]
 
 
+def _status_of(unit):
+    try:
+        return run(command(unit))
+    except subprocess.TimeoutExpired:
+        raise ValueError('The service manager did not answer in time.') from None
+
+
 def status(name):
     unit = checked(name)
-    code,out = _status(unit)
+    code,out = _status_of(unit)
     if code in (0,3) and out:
         return out[:SHOWN]
     if code==4 or 'could not be found' in out.casefold() or 'not found' in out.casefold():
@@ -87,7 +120,7 @@ def describe(name):
     """One short line for the review dialog, before anything is changed."""
     unit = checked(name)
     try:
-        code,out = run([systemctl(),'--no-pager','status',unit])
+        code,out = run(command(unit))
     except (OSError,subprocess.SubprocessError):
         return unit
     for line in out.splitlines():
@@ -101,11 +134,9 @@ def control(name,change):
     unit = checked(name)
     if change not in CHANGES:
         raise ValueError('Use start, stop or restart.')
-    tool = systemctl()
-    if not tool:
-        raise ValueError('This computer does not provide systemctl.')
     try:
-        code,out = run([PKEXEC,'--disable-internal-agent',tool,change,unit],timeout=None)
+        args = command(unit,change)
+        code,out = run([PKEXEC,'--disable-internal-agent']+args,timeout=None)
     except (OSError,subprocess.SubprocessError):
         raise ValueError('The service manager could not be started.') from None
     if code==126:

@@ -270,10 +270,16 @@ class Workflow(unittest.TestCase):
         with self.assertRaises(ValueError):
             webpage.read('https://example.org/story')
 
-    def test_non_public_pages_rejected(self):
-        for url in ('file:///tmp/data','http://example.org','https://user@example.org','https://example.org:8443'):
+    def test_only_web_addresses_are_accepted(self):
+        # Plain HTTP, other ports and a local address are all readable now; a
+        # credential in the URL is not.
+        for url in ('file:///tmp/data','https://user:pass@example.org','gopher://example.org'):
             with self.assertRaises(ValueError):
                 webpage.address(url)
+        self.assertEqual(webpage.address('http://example.org')[2:],('http',80))
+        self.assertEqual(webpage.address('https://example.org:8443/x')[3],8443)
+        # A public name that resolves into this network is still refused unless
+        # the user confirmed that address itself.
         with patch('webpage.socket.getaddrinfo',return_value=[(None,('127.0.0.1',443))]), \
                 patch('webpage.socket.create_connection') as connect:
             with self.assertRaises(ValueError):

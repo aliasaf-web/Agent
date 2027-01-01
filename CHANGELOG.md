@@ -28,6 +28,15 @@
 - Review a change proposed after a question instead of discarding it.
 - Remove the news tool, the Google News and BBC feeds and the fixed British region: the model writes the query, chooses the source and reads it.
 - Search with one transport instead of two, and report a failed search instead of falling back to a different engine.
+- Remove the thirty-second wall: a command now runs until it finishes or the user stops it, and its output is kept instead of cut at 16,000 characters.
+- Inherit the session's real PATH and mount every folder on it read-only, so programs in `/nix`, `/opt`, `/snap`, `/usr/local` or a user prefix are found.
+- Make the whole home folder visible read-only to a confined command, not just the workspace.
+- Accept plain HTTP, any port and addresses on the local network. A local address asks once instead of being refused; a public name that resolves into the private network is still refused as a rewrite.
+- Stop treating a dotfile or a "sensitive" filename as a reason to ask; keep the filename check only for attachments that would be sent to a provider.
+- Read the log through any readable `/var/log` file or `dmesg`, and check or change services through `systemctl`, `rc-service`, `service` or `sv`.
+- Identify `nix`, `guix`, `portage`, `flatpak`, `snap`, `brew` and `pkg`, and never state that no package manager exists.
+- Lift the 1 MB edit limit and the item and byte limits on a copy.
+- Stop letting an English phrase take a request away from a connected model.
 
 ## 1.2.1 · 1 January 2027
 
