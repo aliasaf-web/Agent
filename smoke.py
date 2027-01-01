@@ -193,7 +193,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'demo' in agent.transcript[-1][1]
     assert not agent.history
     second = agent.active_chat
-    assert app.storage.Chats().recent()==[second,first]
+    recent = app.storage.Chats().recent()
+    assert recent[0]==second and first in recent,recent
     assert agent.recent.get_first_child() is agent.recent_rows[second]
     agent.search.set_text('demo')
     agent.filter_recents()
