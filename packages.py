@@ -1,4 +1,4 @@
-"""User-requested Debian packages. No shell, model arguments or password collection."""
+"""Local repository discovery, proposals and a separate user-approved installer."""
 from dataclasses import dataclass
 import re
 import subprocess
@@ -43,11 +43,16 @@ def version_question(prompt):
     return None
 
 
+def refers_to_choice(prompt):
+    text = re.sub('^'+PREFIX,'',' '.join(prompt.casefold().split()).strip(' .!?'))
+    return bool(re.fullmatch(r'install (?:it|that|this)'+SUFFIX,text))
+
+
 def parse_request(prompt, previous=None):
     """Only complete user requests can enter the local installer."""
     text = ' '.join(prompt.casefold().replace('’',"'").split()).rstrip('?!')
     text = re.sub('^'+PREFIX,'',text)
-    if text in ('/install','install','install a package','install a browser','install a program'):
+    if text in ('/install','install','install a package','install a program'):
         return dict(action='clarify')
     if text.startswith('/install '):
         return dict(action='install',package=checked(text[9:].strip()))
@@ -191,11 +196,87 @@ def prepare(package):
     return Plan(name,candidate,tuple(proposed))
 
 
-def install(package, approve, stop):
-    plan = prepare(package)
+# Search only literal words. Never pass a model's options or regular expression to APT.
+_FILLER = set("""a an the on in to for this my some can could please me you it that one
+computer pc laptop system machine want need like would and or with find choose pick select get
+install installed recommend application software app program package best good tool tools file files""".split())
+
+
+def keywords(text):
+    words = re.findall(r'[a-z0-9]{2,36}',text.casefold())
+    return list(dict.fromkeys(w for w in words if w not in _FILLER))[:8]
+
+
+def search(query):
+    terms = keywords(query)
+    if not terms:
+        return 'Use a specific application name or a short description.'
+    # A request may use a verb where the package synopsis uses a noun.
+    stems = {t[:-3] if len(t)>=7 and t.endswith('ing') else t for t in terms}
+    code,out = command([CACHE,'search','--','|'.join(sorted(stems))])
+    if code:
+        raise ValueError('Local package descriptions are unavailable.')
+    hits = {}
+    for line in out.splitlines():
+        name,sep,summary = line.partition(' - ')
+        if not sep or not PACKAGE.fullmatch(name) or not summary:
+            continue
+        words = set(re.findall('[a-z0-9]+',line.casefold()))
+        score = sum(t in words or len(t)>=4 and any(w.startswith(t) for w in words)
+                    for t in stems)
+        if score:
+            extra = name.endswith(('-dev','-doc','-data','-plugins','-common','-dbg'))
+            exact = len(words.intersection(stems))
+            hits[name] = (-score,-exact,extra,name not in terms,len(summary),line[:220])
+    if not hits:
+        return 'No matching package descriptions. Try broader terms or check a known package.'
+    ranked = sorted(hits.values())
+    minimum = min(2,-ranked[0][0])
+    return '\n'.join(row[-1] for row in ranked[:16] if -row[0]>=minimum)
+
+
+@dataclass(frozen=True)
+class Proposal:
+    """A prepared choice. Only the UI can take it to the approval step."""
+    package: str
+    plan: Plan | str
+    reason: str
+    description: str
+
+
+def propose(package,reason):
+    name = checked(package)
+    if not reason.strip() or not reason.isprintable() or len(reason)>280:
+        raise ValueError('Give one short, plain-text reason for the choice.')
+    try:
+        plan = prepare(name)
+        description = ''
+        if isinstance(plan,Plan):
+            code,out = command([CACHE,'--no-all-versions','show',name])
+            fields = dict(re.findall(r'^(Package|Version|Description): (.+)$',out,re.M))
+            if code or fields.get('Package')!=name or fields.get('Version')!=plan.version:
+                raise ValueError('No matching package record.')
+            description = fields.get('Description','')[:240]
+    except (ValueError,OSError,subprocess.TimeoutExpired):
+        # APT diagnostics and private repository addresses must stay on the device.
+        raise ValueError('No verified install plan for '+name+'. Check local candidates or choose another package.') from None
+    return Proposal(name,plan,reason.strip(),description)
+
+
+def install(package,approve,stop):
+    if isinstance(package,Proposal):
+        plan = package.plan
+        details = ('Repository description · '+package.description+'\n\n' if package.description else '')
+        details += 'Agent suggests '+package.package+' — '+package.reason+'\n\n'
+    else:
+        plan = prepare(package)
+        details = ''
     if isinstance(plan,str):
         return plan
-    if stop.is_set() or not approve(dict(action='install',package=plan.package,preview=plan.preview())) or stop.is_set():
+    if stop.is_set():
+        return 'Installation cancelled.'
+    decision = approve(dict(action='install',package=plan.package,preview=details+plan.preview()))
+    if decision is not True or stop.is_set():
         return 'Installation cancelled.'
     # Never interrupt dpkg mid-transaction. Only this fixed APT operation uses polkit.
     args = [PKEXEC,'--disable-internal-agent',APT,'--assume-yes','--no-remove',

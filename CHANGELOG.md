@@ -1,5 +1,12 @@
 # Agent releases
 
+## 1.2.0 · 1 January 2027
+
+- Choose tools according to the current request and device context.
+- Compare local package options for software described by purpose.
+- Show the proposed package and reason before installation approval.
+- Verify installed versions and keep follow-up questions on topic.
+
 ## 1.1.0 · 1 January 2027
 
 - Read supplied web pages before answering questions about them.

@@ -4,10 +4,10 @@ A general-purpose AI assistant for conversation, writing, research and tasks tha
 
 ## Install
 
-Close Agent before upgrading. Download [aliasaf-agent_1.1.0_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_1.1.0_all.deb) and run these commands from the download folder.
+Close Agent before upgrading. Download [aliasaf-agent_1.2.0_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_1.2.0_all.deb) and run these commands from the download folder.
 
 ```sh
-sudo apt install ./aliasaf-agent_1.1.0_all.deb
+sudo apt install ./aliasaf-agent_1.2.0_all.deb
 aliasaf-agent
 ```
 
@@ -41,11 +41,17 @@ When Agent pauses, send **continue** in the same chat. After a provider failure,
 
 ## Local package management
 
-Ask to install a specific package to review the proposed changes. A follow-up about the version or updates stays local, including after reopening a saved conversation. Agent checks the installed version and compares it with the candidate in your local APT lists. The lists may be stale. This check does not update them or determine the latest upstream release.
+You can name a package or describe the job you need an app to do. For example, try “find and install a lightweight text editor”. With a model selected, Agent checks the operating system, compares matching descriptions from your local APT lists and lets the model propose one package. The review shows the model’s reason, the package version and planned dependency changes. Choose **Install** or **Cancel**. If the package is already installed, Agent reports its version.
+
+An exact request such as `install chromium` still works locally without a model. Requests for recommendations or instructions do not enable installation. After a recommendation, “install it” starts a separate request for review. If the choice is unclear, name the package.
+
+A follow-up about the version or updates stays local, including after reopening a saved conversation. Agent checks the installed version and compares it with the candidate in your local APT lists. The lists may be stale. This check does not update them or determine the latest upstream release.
 
 Installation works with one exact Debian repository package name at a time. The app uses your configured APT sources and current package lists. It requests approval in Agent, then invokes the system authentication service for that specific package and version. Use only the desktop authentication dialog for an administrator password. The app does not ask for it in chat. A desktop polkit agent is required when authentication is needed. If the package cannot be found, check its name and refresh stale package lists in your package manager.
 
-The installer rejects removal plans and checks the installed version after APT completes. Dependency changes are estimates from an APT simulation. After clicking **Install**, cancel at the system prompt or let Debian finish. Agent disables Stop and window closing during the transaction to avoid interrupting package configuration. This installation path is local and unavailable to model-generated tool calls. It does not install downloaded files.
+The installer rejects removal plans and checks the installed version after APT completes. Dependency changes are estimates from an APT simulation. After clicking **Install**, cancel at the system prompt or let Debian finish. Agent disables Stop and window closing during the transaction to avoid interrupting package configuration. The model can only propose a package. The local installer checks its name, simulates the changes, and requires your explicit approval in every mode. It accepts no downloaded files or model-supplied command arguments. Verification checks the installed package version. Agent does not launch the application to test it.
+
+When relevant, your model receives the OS name, version, processor architecture and matching package names and descriptions. **Ask always** lets you review these checks first. Package transaction output stays local. **Allow terminal and install requests** controls whether Agent can propose or perform an installation.
 
 ## Provider Settings
 
@@ -146,12 +152,12 @@ sudo apt install "./aliasaf-agent_$(cat VERSION)_all.deb"
 GTK_A11Y=none GSK_RENDERER=cairo timeout 60s xvfb-run -a dbus-run-session -- python3 smoke.py
 ```
 
-Run just one test with `python3 -m unittest -v test_attachments.AttachmentTests.test_pdf`. The GTK checks use the installed app with simulated model replies and a temporary chat directory. On public release branches, `python3 check_source.py` also reads the live project page and checks for its installation command and download link using a simulated model. The package comparison checks the rebuilt payload and control files against the release in `packages/`. Run it on a release checkout or after staging an updated package.
+Run just one test with `python3 -m unittest -v test_attachments.AttachmentTests.test_pdf`. The GTK checks use the installed app with simulated model replies and a temporary chat directory. On public release branches, `python3 check_source.py` also reads the live project page and checks for its installation command and download link using a simulated model. `python3 check_plans.py` exercises local package discovery and simulation on a fresh Debian 13 test system. It declines the example installations. The package comparison checks the rebuilt payload and control files against the release in `packages/`. Run it on a release checkout or after staging an updated package.
 
 ### Contributing
 
 - `app.py` coordinates requests, approvals and chat state. See `interface.py`, `attachment_ui.py`, `provider_ui.py` and `presentation.py` for the interface.
-- `engine.py` runs each step. `research.py` selects links and checks results and citations. `toolkit.py` validates model calls, `providers.py` manages connections and keys, and `conversation.py` builds the bounded model context.
+- `planning.py` selects tools and context for the current request. `engine.py` runs each step. `research.py` selects links and checks results and citations. `toolkit.py` validates model calls, `providers.py` manages connections and keys, and `conversation.py` builds the bounded model context.
 - `permissions.py` decides which actions need review. `actions.py`, `edits.py`, `attachments.py`, `webpage.py` and `packages.py` implement local and network operations.
 - `storage.py` manages chats and previews. `runtime.py` owns durable writes, release metadata and diagnostics.
 

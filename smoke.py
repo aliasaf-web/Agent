@@ -88,9 +88,18 @@ with tempfile.TemporaryDirectory() as tmp:
     agent.entry.set_text('tell me how to install chromium')
     with patch.object(app.pv,'chat',return_value='sudo apt install chromium') as advice:
         agent.send()
+        reviewed = False
         while agent.job:
             context.iteration(True)
+            dialog = agent.win.get_visible_dialog()
+            if dialog and not reviewed:
+                assert dialog.get_heading()=='Check system details?'
+                dialog.emit('response','allow')
+                dialog.force_close()
+                reviewed = True
+        assert reviewed
         advice.assert_called_once()
+        assert 'propose_install' not in str(advice.call_args.args[4])
     assert 'sudo apt install chromium' in agent.transcript[-1][1]
     assert agent.last_package=='chromium'
     assert agent.copy_chat.get_sensitive()
@@ -474,4 +483,69 @@ with tempfile.TemporaryDirectory() as tmp:
         assert page.get_label()=='Read · github.com'
         assert page.get_child().get_first_child().get_next_sibling().get_uri()==repo
         assert 'href="'+repo+'"' in response.get_last_child().get_prev_sibling().get_label()
+    print('GTK · Software choice, approval, cancellation and version follow-up',flush=True)
+    user='install light video player on my pc'
+    reason='A compact option for local playback.'
+    for response in ('cancel','allow'):
+        agent.clear()
+        suggestion=call('propose_install',package='mpv',reason=reason)
+        results=[(0,'mpv - simple video player'),(1,'dpkg-query: no packages found matching mpv'),
+                 (0,'Inst library (1 Debian [amd64])\nInst mpv (2.0-1 Debian [amd64])'),
+                 (0,'Package: mpv\nVersion: 2.0-1\nDescription: small video player')]
+        present=(0,'install ok installed\t2.0-1')
+        if response=='allow':
+            results.extend([(0,'Done'),present])
+        with patch.object(app.packages,'command',side_effect=results) as command, \
+             patch.object(app.pv,'chat',side_effect=['I cannot install software directly. Try Windows.',suggestion]) as chat:
+            agent.entry.set_text(user)
+            agent.send()
+            reviewed=False
+            while agent.job:
+                context.iteration(True)
+                dialog=agent.win.get_visible_dialog()
+                if dialog and not reviewed:
+                    reviewed=True
+                    assert dialog.get_heading()=='Install mpv?'
+                    assert dialog.get_default_response()=='cancel'
+                    preview=dialog.get_extra_child().get_child()
+                    if isinstance(preview,app.Gtk.Viewport):
+                        preview=preview.get_child()
+                    for detail in (reason,'mpv 2.0-1','library','small video player'):
+                        assert detail in preview.get_text()
+                    assert command.call_count==4
+                    dialog.emit('response',response)
+                    dialog.force_close()
+            assert reviewed and chat.call_count==2 and not agent.installing
+            assert 'propose_install' in str(chat.call_args.args[4])
+            assert 'mpv - simple video player' in str(chat.call_args.args[3])
+            assert len(agent.transcript)==2 and agent.transcript[-1][0]=='Package'
+            assert '2.0-1' not in str(agent.history)
+            if response=='cancel':
+                assert 'cancelled' in agent.transcript[-1][1] and command.call_count==4
+            else:
+                assert agent.transcript[-1][1]=='Installed and verified mpv 2.0-1.'
+                assert command.call_args_list[-2].args[0][-1]=='mpv=2.0-1'
+                assert command.call_count==6
+    saved_install=agent.active_chat
+    agent.clear()
+    agent.restore_chat(saved_install)
+    assert agent.last_package=='mpv'
+    with patch.object(app.packages,'command',return_value=present) as command,patch.object(app.pv,'chat') as chat:
+        agent.entry.set_text('what version?')
+        agent.send()
+        while agent.job:
+            context.iteration(True)
+        chat.assert_not_called()
+        assert command.call_args.args[0][-1]=='mpv'
+        assert 'mpv 2.0-1' in agent.transcript[-1][1]
+    agent.clear()
+    agent.policy['shell']=False
+    with patch.object(app.packages,'command') as command, patch.object(app.pv,'chat') as chat:
+        agent.entry.set_text(user)
+        agent.send()
+        while agent.job:
+            context.iteration(True)
+        assert 'disabled' in agent.transcript[-1][1]
+        chat.assert_not_called()
+        command.assert_not_called()
     agent.win.close()

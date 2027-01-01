@@ -50,7 +50,7 @@ EVENTS = frozenset(('start','automatic','allowed','denied','failed','success','s
                     'interrupted','uncaught','unavailable','retry','loop','cancelled'))
 SUBJECTS = frozenset(('app','chat','provider','settings','preview','request','attachments',
     'list','info','find','read','create','mkdir','edit','shell','attached','context','sensitive',
-    'search','news','page','system_info','package_status','install','installed','latest','previous_result'))
+    'search','news','page','system_info','package_status','package_search','propose_install','install','installed','latest','previous_result'))
 MAX_LOG = 256*1024
 _lock = threading.Lock()
 _enabled = False

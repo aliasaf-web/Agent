@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import threading
+import subprocess
 from urllib.error import URLError, HTTPError
 
 import gi
@@ -218,6 +219,11 @@ class Agent(Adw.Application):
         for index,(title,text) in enumerate(self.transcript):
             self.render_message(title,text,index)
         self.last_package = packages.restored_package(self.transcript)
+        if 'last_package' in data:
+            try:
+                self.last_package = packages.checked(data['last_package'])
+            except (ValueError,TypeError):
+                self.last_package = None
         self.last_direct = conversation.local_result(self.transcript,engine.LIMIT)
         self.previous = data.get('provider','')
         self.history = list(data.get('history',[]))
@@ -280,6 +286,7 @@ class Agent(Adw.Application):
         path = self.chats.update(self.active_chat,self.transcript,self.history,self.previous,self.root,items)
         if path is None:
             return
+        self.chats.records[path]['last_package'] = self.last_package or ''
         if path not in self.recent_rows:
             self.recent.prepend(self.make_row(path))
             self.select_chat(path)
@@ -523,7 +530,8 @@ class Agent(Adw.Application):
                      installed='Checking package status…',latest='Checking local APT lists…',context='Thinking…',
                      attached='Checking attached item…',
                      page='Reading web page…',edit='Updating and verifying the file…',system_info='Checking system details…',
-                     package_status='Checking package status…',shell='Running command…',news='Fetching headlines…',search='Searching the web…')
+                     package_status='Checking package status…',package_search='Checking local software options…',
+                     shell='Running command…',news='Fetching headlines…',search='Searching the web…')
         self.status.set_label(self.step+names.get(action,'Working…'))
 
     def review(self,task,decision,job,base,root,direct):
@@ -564,7 +572,7 @@ class Agent(Adw.Application):
                      install='Install '+task.get('package',''),installed='Check installation',
                      latest='Check for updates',context='Share previous result',
                      page='Read this web page',edit='Apply this file change',system_info='Check system details',
-                     package_status='Check package and updates',attached='Inspect attached item',
+                     package_status='Check package and updates',package_search='Check local software',attached='Inspect attached item',
                      news='Get headlines',search='Search the web',sensitive='Share sensitive text')
         reason = task.get('reason','')
         dialog = Adw.AlertDialog.new(names[action]+'?',(reason+'\n\n' if reason else '')+notice)
@@ -574,6 +582,8 @@ class Agent(Adw.Application):
             preview = 'Operating system name, version and CPU architecture'
         elif action=='edit':
             preview = str((root/task['path']).resolve())+'\n\n'+task['preview']
+        elif action=='package_search':
+            preview = 'Search local package names and descriptions for “'+task['query']+'”.'
         elif action in ('installed','latest','package_status'):
             preview = task['package']
         elif action=='page':
@@ -694,6 +704,9 @@ class Agent(Adw.Application):
             # explicit request to install it, without installing anything now.
             if connected and task and task['action']=='instructions':
                 task = None
+            if (connected and task and task['action']=='clarify' and self.history
+                    and packages.refers_to_choice(prompt)):
+                task = None
             if not items and not task and not self.history and not self.last_direct and packages.version_question(prompt):
                 task = dict(action='clarify_version')
             if task:
@@ -733,8 +746,8 @@ class Agent(Adw.Application):
             # Checkpoint the turn before any tool runs. Direct results stay local.
             self.previous = pv.identity(provider)
             self.history = conversation.remember(saved_turn,'No final answer yet.',[],interrupted=True)
-        self.add('You',message,items)
         self.last_package = topic
+        self.add('You',message,items)
         if task and task['action'] in ('instructions','clarify','clarify_version'):
             self.last_direct = ''
             if task['action']=='instructions':
@@ -750,7 +763,9 @@ class Agent(Adw.Application):
             self.last_direct = ''
         receipts = []
         declined = False
-        tools = engine.available(bool(private),self.policy['shell'],folders=bool(bundle and bundle.folders))
+        chosen = ''
+        tools = engine.available(bool(private),self.policy['shell'],folders=bool(bundle and bundle.folders),
+                                 request=prompt,attachments=bool(items))
         preferences = self.catalog.preferences
         self.job = job = threading.Event()
         self.busy(True)
@@ -774,7 +789,7 @@ class Agent(Adw.Application):
             if not direct and conversation.repeat_change(prior,task):
                 reason = 'A similar change already finished before the interruption. Check before repeating it.'
             action = task['action']
-            if not reason:
+            if not reason and action!='install':
                 def working():
                     if self.job is job:
                         self.activity(action)
@@ -798,14 +813,16 @@ class Agent(Adw.Application):
             def update():
                 if self.job is job:
                     heading = title
-                    if not direct and title in ('Search','News','Page','Read','Shell','List','Find','Info'):
+                    if not direct and title in ('Search','News','Page','Read','Shell','List','Find','Info','Package Search'):
                         if not engine.result_failed(title.lower(),text):
                             heading += ' results'
+                    if chosen:
+                        self.last_package = chosen
                     if not direct:
                         self.history = conversation.remember(saved_turn,conversation.summary(completed),
                                                              completed,interrupted=True)
                     self.add(heading,text)
-                    if direct:
+                    if direct or chosen:
                         self.last_direct = conversation.local_result(self.transcript,engine.LIMIT)
                     else:
                         self.status.set_label(self.step+'Thinking…')
@@ -820,22 +837,32 @@ class Agent(Adw.Application):
                         note = 'Approval declined. Do not retry the declined step. '+conversation.summary(receipts)
                     self.history = conversation.remember(saved_turn,note,receipts,interrupted=interrupted)
                     self.autosave()
-                    self.last_direct = ''
+                    if not chosen:
+                        self.last_direct = ''
                     runtime.event('request','denied' if declined else 'interrupted' if interrupted else 'success')
                 self.installing = False
                 self.job = None
                 self.busy(False)
 
+        def install(choice):
+            if job.is_set():
+                return
+            try:
+                result = packages.install(choice,approve,job)
+            except (OSError,ValueError,subprocess.TimeoutExpired) as exc:
+                result = engine.failure(exc,root)
+            runtime.event('install','success' if ('already installed' in result or
+                          result.startswith('Installed and verified')) else
+                          ('cancelled' if 'cancelled' in result else 'failed'))
+            show('Package',result)
+
         def worker():
+            nonlocal chosen
             answer = None
             try:
                 if direct:
                     if task['action']=='install':
-                        result = packages.install(task['package'],approve,job)
-                        runtime.event('install','success' if ('already installed' in result or
-                                      result.startswith('Installed and verified')) else
-                                      ('cancelled' if 'cancelled' in result else 'failed'))
-                        show('Package',result)
+                        install(task['package'])
                         return
                     if not approve(task) or job.is_set():
                         show('Agent','Action cancelled.')
@@ -852,9 +879,19 @@ class Agent(Adw.Application):
                 key = self.keys.read(provider)
                 if not job.is_set():
                     session = pv.Session(provider,model,key,tools)
-                    answer = engine.run(session,history,root,approve,show,job,preferences=preferences,
-                                        private=private,receipts=receipts,names=tools,bundle=bundle,
-                                        budget=budget,progress=progress)
+                    outcome = engine.run(session,history,root,approve,show,job,preferences=preferences,
+                                         private=private,receipts=receipts,names=tools,bundle=bundle,
+                                         budget=budget,progress=progress)
+                    if isinstance(outcome,packages.Proposal):
+                        if 'propose_install' not in tools or not self.policy['shell'] or job.is_set():
+                            return
+                        chosen = outcome.package
+                        install(outcome)
+                        # Never send raw installer status or dependency changes to the provider.
+                        answer = ('Proposed '+chosen+'. Installation results are local. '
+                                  'Check package status before making any claim about the outcome.')
+                    else:
+                        answer = outcome
             except HTTPError as e:
                 runtime.event(task['action'] if direct else 'provider','failed')
                 if direct:

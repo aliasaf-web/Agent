@@ -88,9 +88,9 @@ class Policy:
             if sensitive_text(value) or re.search(r'[\r\n@]|/(?:home|root|Users)/|[a-zA-Z0-9_=-]{80,}',value):
                 return 'The web request may include private information.'
             return ''
-        if action in ('read','list','find','info','attached','context','shell'):
+        if action in ('read','list','find','info','attached','context','shell','package_search'):
             self.private = True
-        if action in ('installed','latest','package_status','system_info'):
+        if action in ('installed','latest','package_status','package_search','system_info'):
             return ''
         if action=='install':
             return 'Installing software changes your system.'
