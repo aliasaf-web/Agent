@@ -16,14 +16,22 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-pil poppler-utils xvfb xauth dbus-x11 desktop-file-utils lintian bubblewrap
       - name: Unit tests and packaging
         run: |
-          set -eu
-          python3 -m unittest -v > /tmp/agent-tests 2>&1 || { cat /tmp/agent-tests; exit 1; }
-          cat /tmp/agent-tests
-          if grep -q 'skipped=' /tmp/agent-tests; then exit 1; fi
+          cat > /tmp/units.sh <<'SCRIPT'
+          set -eux
+          python3 -m unittest -v
           desktop-file-validate agent.desktop
           sh build.sh
           sh check-package.sh
           lintian --allow-root ./*.deb
+          SCRIPT
+          if ! bash /tmp/units.sh > /tmp/units.log 2>&1; then
+            tail -n 60 /tmp/units.log
+            detail=$(grep -A20 -E '^(FAIL|ERROR):' /tmp/units.log | head -40 | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=unit tests::$detail"
+            exit 1
+          fi
+          tail -n 5 /tmp/units.log
+          ! grep -q 'skipped=' /tmp/units.log
       - name: Upgrade and exercise the installed app
         run: |
           # Run the checks from a script so `set -e` really stops at the first
