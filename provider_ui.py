@@ -51,6 +51,9 @@ class Editor:
         view.set_content(Gtk.ScrolledWindow(child=ui.padded(self.box),vexpand=True,
                                             hscrollbar_policy=Gtk.PolicyType.NEVER))
         self.box.append(ui.label('Enable a provider, enter its key and choose Save. Keys are stored in your desktop keyring. Leave a saved key blank to keep it.','dim-label'))
+        for kind,old_url in app.catalog.changed_endpoints.items():
+            self.box.append(ui.label(pv.PRESETS[kind][0]+' changed its server address. '
+                'The old key remains linked to '+old_url+'. Check the new URL before entering a key.','warning'))
         for pid,p in app.catalog.providers.items():
             self.row(pid,p)
         self.dialog.present(app.win)

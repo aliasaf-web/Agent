@@ -1,4 +1,10 @@
 #!/usr/bin/python3
+import sys
+import runtime
+if __name__=='__main__' and '--version' in sys.argv:
+    print('Agent '+runtime.VERSION)
+    raise SystemExit(0)
+
 import json
 import os
 from pathlib import Path
@@ -34,6 +40,7 @@ class Agent(Adw.Application):
         self.history = []
         self.job = None
         self.preparing = False
+        self.step = ''
         self.installing = False
         try:
             saved = json.loads(CONFIG.read_text())
@@ -109,6 +116,8 @@ class Agent(Adw.Application):
         self.model_title()
         self.sidebar()
         self.clear()
+        if self.catalog.changed_endpoints:
+            self.status.set_label('A provider address changed. Check Provider Settings to reconnect.')
         self.win.present()
         self.entry.editor.grab_focus()
 
@@ -246,13 +255,15 @@ class Agent(Adw.Application):
                 self.update_title()
             else:
                 try:
-                    self.chats.delete(path)
+                    cleaned = self.chats.delete(path)
                 except OSError:
                     self.status.set_label('Could not delete this chat.')
                     return
                 self.recent.remove(self.recent_rows.pop(path))
                 if path==self.active_chat:
                     self.clear()
+                if not cleaned:
+                    self.status.set_label('Chat removed. Check the local previews folder for remaining copies.')
             self.flush_chats()
             self.filter_recents()
         dialog.connect('response',respond)
@@ -293,7 +304,8 @@ class Agent(Adw.Application):
             self.catalog.save(CONFIG,self.default_root)
             return True
         except OSError:
-            self.status.set_label('Unable to save provider settings.')
+            runtime.event('settings','failed')
+            self.status.set_label('Unable to save settings.')
             return False
 
     def model_title(self):
@@ -354,6 +366,18 @@ class Agent(Adw.Application):
             self.persist()
         mode.connect('notify::selected',change_mode)
         permissions_group.add(mode)
+        budget = Adw.ComboRow(title='Actions per request',
+            subtitle='Agent pauses at the limit. Send “continue” to resume.',
+            model=Gtk.StringList.new([str(n) for n in runtime.BUDGETS]),
+            selected=runtime.BUDGETS.index(self.catalog.action_budget))
+        def change_budget(widget,_):
+            selected = widget.get_selected()
+            if selected<len(runtime.BUDGETS):
+                self.catalog.action_budget = runtime.BUDGETS[selected]
+                self.persist()
+        budget.connect('notify::selected',change_budget)
+        permissions_group.add(budget)
+        self.budget_row = budget
         box.append(permissions_group)
         self.mode_row = mode
         group = Adw.PreferencesGroup(title='This conversation only')
@@ -377,6 +401,9 @@ class Agent(Adw.Application):
         box.append(style)
         box.append(label('How tools work','heading'))
         box.append(label('Send shares selected files and images with your model. An attached folder gives read-only access for this request. Tool results can go to your model. Image previews stay on this computer until you delete the chat.','dim-label'))
+        box.append(label('Diagnostics · Agent '+runtime.VERSION,'heading'))
+        box.append(label('Local log of action types, approvals and outcomes. No message text or command arguments.','dim-label'))
+        box.append(label(str(runtime.log_path()),'caption'))
         dialog.present(self.win)
 
     def clear(self,*_,reset_search=True,keep_draft=False):
@@ -477,10 +504,12 @@ class Agent(Adw.Application):
 
     def stop_job(self):
         if self.job:
+            runtime.event('request','stopped')
             self.job.set()
         self.job = None
 
     def busy(self,state):
+        self.step = ''
         for widget in (self.side,self.folder,self.new_button):
             widget.set_sensitive(not state)
         self.entry.busy(state)
@@ -495,7 +524,7 @@ class Agent(Adw.Application):
                      attached='Checking attached item…',
                      page='Reading web page…',edit='Updating and verifying the file…',system_info='Checking system details…',
                      package_status='Checking package status…',shell='Running command…',news='Fetching headlines…',search='Searching the web…')
-        self.status.set_label(names.get(action,'Working…'))
+        self.status.set_label(self.step+names.get(action,'Working…'))
 
     def review(self,task,decision,job,base,root,direct):
         if self.job is not job:
@@ -523,7 +552,7 @@ class Agent(Adw.Application):
         elif action=='attached':
             notice = 'Share the names in this folder or the text of this file, read-only. '+notice
         elif action=='sensitive':
-            notice = 'Agent detected a possible credential in this result. '+notice
+            notice = 'Review before sharing this result. '+notice
         elif action=='page':
             notice = 'Request this page from '+str(urlsplit(task['url']).hostname)+'. '+notice
         elif action == 'search':
@@ -537,7 +566,8 @@ class Agent(Adw.Application):
                      page='Read this web page',edit='Apply this file change',system_info='Check system details',
                      package_status='Check package and updates',attached='Inspect attached item',
                      news='Get headlines',search='Search the web',sensitive='Share sensitive text')
-        dialog = Adw.AlertDialog.new(names[action]+'?',notice)
+        reason = task.get('reason','')
+        dialog = Adw.AlertDialog.new(names[action]+'?',(reason+'\n\n' if reason else '')+notice)
         if action in ('context','install','attached','sensitive'):
             preview = task['preview']
         elif action=='system_info':
@@ -569,13 +599,15 @@ class Agent(Adw.Application):
         if action in ('shell','create','edit','mkdir','install'):
             dialog.set_response_appearance('allow',Adw.ResponseAppearance.DESTRUCTIVE)
         def answered(widget,response):
+            if self.job is not job or job.is_set() or decision:
+                return
             if response=='allow':
                 self.activity(action)
                 if action=='install':
                     self.installing = True
                     self.entry.button.set_sensitive(False)
             decision.append(response=='allow')
-        self.status.set_label('Waiting for approval…')
+        self.status.set_label(self.step+'Waiting for approval…')
         dialog.connect('response',answered)
         dialog.present(self.win)
 
@@ -624,7 +656,8 @@ class Agent(Adw.Application):
                 bundle = attachments.Bundle(items)
                 warnings = permissions.sensitive_inputs(bundle)
             except Exception as exc:
-                GLib.idle_add(prepared,None,str(exc) or 'Could not read attachments.',[])
+                runtime.event('attachments','failed')
+                GLib.idle_add(prepared,None,engine.failure(exc,Path.home()),[])
             else:
                 GLib.idle_add(prepared,bundle,None,warnings)
         threading.Thread(target=worker,daemon=True).start()
@@ -692,6 +725,14 @@ class Agent(Adw.Application):
         message = caption
         if items:
             message += ('\n\n' if caption else '')+'Attached · '+', '.join(i.name for i in items)
+        direct = task is not None
+        history = self.history+[dict(role='user',content=prompt)]
+        prior = self.history
+        saved_turn = self.history+[dict(role='user',content=message)]
+        if not direct:
+            # Checkpoint the turn before any tool runs. Direct results stay local.
+            self.previous = pv.identity(provider)
+            self.history = conversation.remember(saved_turn,'No final answer yet.',[],interrupted=True)
         self.add('You',message,items)
         self.last_package = topic
         if task and task['action'] in ('instructions','clarify','clarify_version'):
@@ -708,54 +749,79 @@ class Agent(Adw.Application):
         if task or items:
             self.last_direct = ''
         receipts = []
+        declined = False
         tools = engine.available(bool(private),self.policy['shell'],folders=bool(bundle and bundle.folders))
         preferences = self.catalog.preferences
         self.job = job = threading.Event()
         self.busy(True)
         if task and task['action']=='install':
             self.status.set_label('Checking package status and dependencies…')
-        history = self.history+[dict(role='user',content=prompt)]
-
-        direct = task is not None
+        budget = self.catalog.action_budget
         policy = permissions.Policy(self.catalog.approval_mode,self.root,self.policy,private=bool(items))
+        runtime.event('request','start')
+
+        def progress(number,limit):
+            def update():
+                if self.job is job:
+                    self.step = f'Action {number} of {limit} · '
+            GLib.idle_add(update)
+
         def approve(task):
+            nonlocal declined
             if job.is_set():
                 return False
-            if policy.automatic(task,direct,root):
-                def progress():
+            reason = policy.reason(task,direct,root)
+            if not direct and conversation.repeat_change(prior,task):
+                reason = 'A similar change already finished before the interruption. Check before repeating it.'
+            action = task['action']
+            if not reason:
+                def working():
                     if self.job is job:
-                        self.activity(task['action'])
-                GLib.idle_add(progress)
+                        self.activity(action)
+                GLib.idle_add(working)
+                runtime.event(action,'automatic')
                 return permissions.AUTO
             decision = []
-            GLib.idle_add(self.review,task,decision,job,base,root,direct)
+            GLib.idle_add(self.review,dict(task,reason=reason),decision,job,base,root,direct)
             while not decision:
                 if job.wait(.1):
+                    runtime.event(action,'cancelled')
                     return False
-            return decision[0]
+            allowed = decision[0] and not job.is_set()
+            if not allowed:
+                declined = True
+            runtime.event(action,'allowed' if allowed else 'denied')
+            return allowed
 
         def show(title,text):
+            completed = receipts.copy()
             def update():
                 if self.job is job:
                     heading = title
                     if not direct and title in ('Search','News','Page','Read','Shell','List','Find','Info'):
                         if not engine.result_failed(title.lower(),text):
                             heading += ' results'
+                    if not direct:
+                        self.history = conversation.remember(saved_turn,conversation.summary(completed),
+                                                             completed,interrupted=True)
                     self.add(heading,text)
                     if direct:
                         self.last_direct = conversation.local_result(self.transcript,engine.LIMIT)
-                    if not direct:
-                        self.status.set_label('Thinking…')
+                    else:
+                        self.status.set_label(self.step+'Thinking…')
             GLib.idle_add(update)
 
         def finish(answer):
             if self.job is job:
-                if answer:
-                    self.previous = pv.identity(provider)
-                    history[-1] = dict(role='user',content=message)
-                    self.history = conversation.remember(history,answer,receipts)
+                if not direct:
+                    interrupted = not answer or isinstance(answer,engine.Paused)
+                    note = answer or ('No final answer. '+conversation.summary(receipts))
+                    if declined:
+                        note = 'Approval declined. Do not retry the declined step. '+conversation.summary(receipts)
+                    self.history = conversation.remember(saved_turn,note,receipts,interrupted=interrupted)
                     self.autosave()
                     self.last_direct = ''
+                    runtime.event('request','denied' if declined else 'interrupted' if interrupted else 'success')
                 self.installing = False
                 self.job = None
                 self.busy(False)
@@ -765,7 +831,11 @@ class Agent(Adw.Application):
             try:
                 if direct:
                     if task['action']=='install':
-                        show('Package',packages.install(task['package'],approve,job))
+                        result = packages.install(task['package'],approve,job)
+                        runtime.event('install','success' if ('already installed' in result or
+                                      result.startswith('Installed and verified')) else
+                                      ('cancelled' if 'cancelled' in result else 'failed'))
+                        show('Package',result)
                         return
                     if not approve(task) or job.is_set():
                         show('Agent','Action cancelled.')
@@ -777,13 +847,16 @@ class Agent(Adw.Application):
                         show('Local · '+str(path),actions.listing(path))
                     else:
                         show(task['action'].title(),engine.perform(task,root,job)[:engine.LIMIT])
+                    runtime.event(task['action'],'success')
                     return
                 key = self.keys.read(provider)
                 if not job.is_set():
                     session = pv.Session(provider,model,key,tools)
                     answer = engine.run(session,history,root,approve,show,job,preferences=preferences,
-                                        private=private,receipts=receipts,names=tools,bundle=bundle)
+                                        private=private,receipts=receipts,names=tools,bundle=bundle,
+                                        budget=budget,progress=progress)
             except HTTPError as e:
+                runtime.event(task['action'] if direct else 'provider','failed')
                 if direct:
                     show('Source unavailable',f'HTTP {e.code}. Try another source or search term.')
                 elif bundle and bundle.images and e.code in (400,415,422):
@@ -791,13 +864,18 @@ class Agent(Adw.Application):
                 else:
                     show('Provider error',engine.provider_error(e.code))
             except URLError:
+                runtime.event(task['action'] if direct else 'provider','unavailable')
                 show('Connection failed','The search service could not be reached.' if direct else 'Check Provider Settings. For local use, start Ollama and install the selected model.')
             except Exception as e:
-                show('Request failed',str(e))
+                runtime.event(task['action'] if direct else 'provider','failed')
+                show('Request failed',engine.failure(e,root))
             finally:
                 GLib.idle_add(finish,answer)
         threading.Thread(target=worker,daemon=True).start()
 
 
 if __name__ == '__main__':
+    runtime.configure('--verbose' in sys.argv)
+    if '--verbose' in sys.argv:
+        sys.argv.remove('--verbose')
     Agent(application_id='io.github.aliasaf_web.Agent').run()

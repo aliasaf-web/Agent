@@ -14,7 +14,7 @@ DESCRIPTIONS = (
 AUTO = object()
 PRIVATE_NAME = re.compile(
     r'(?:^|[._ -])(?:passw(?:or)?ds?|secrets?|credentials?|api[ _-]?keys?|private[ _-]?keys?|'
-    r'access[ _-]?tokens?|tokens?|cookies?|keyrings?|wallet|id_(?:rsa|dsa|ecdsa|ed25519)|'
+    r'access[ _-]?tokens?|tokens?|cookies?(?![ _-]recipes?(?:[._ -]|$))|keyrings?|wallet|id_(?:rsa|dsa|ecdsa|ed25519)|'
     r'bank[ _-]?statements?|tax[ _-]?returns?|medical|payroll)(?:[._ -]|$)|'
     r'\.(?:pem|p12|pfx|key|kdbx|keystore|gpg|asc|env)$',re.I)
 SECRET = re.compile(
@@ -25,8 +25,8 @@ SECRET = re.compile(
 # Closed set. Free-form shell, scripts, shell operators and arguments that name
 # arbitrary files can bypass file permissions and must remain reviewable.
 CHECK_COMMAND = re.compile(
-    r'(?:pwd|date|uptime|whoami|id|hostname|nproc|arch|uname(?: -[asnrvmo]+)?|'
-    r'(?:free|df)(?: -[hkm]+)?|ls(?: -[lhSt1r]+)?|(?:python3|git|bash|ls|gcc|node) --version|'
+    r'(?:pwd|date|uptime|nproc|arch|uname(?: -[srvmo]+)?|'
+    r'free(?: -[hkm]+)?|(?:python3|git|bash|ls|gcc|node) --version|'
     r'echo [a-zA-Z0-9 .,_:-]{1,120})')
 
 
@@ -43,24 +43,29 @@ def sensitive_inputs(bundle):
             if sensitive_name(i['name']) or sensitive_text(i.get('text',''))]
 
 
-def ordinary(path):
-    """Check the selected path and any existing target before skipping review."""
+def path_reason(path):
     try:
         if not path.is_absolute() or path.resolve()!=path:
-            return False
+            return 'This path uses a link or an indirect location.'
         if any(sensitive_name(part) for part in path.parts[1:]):
-            return False
+            return 'The path contains a hidden or potentially sensitive name.'
         if len(path.parts)<2 or path.parts[1] in ('etc','sys','proc','dev','boot','usr','var','run'):
-            return False
+            return 'This is a system location.'
         if path.is_file():
-            return path.stat().st_nlink==1
-        return path.is_dir() or (not path.exists() and path.parent.is_dir())
+            return '' if path.stat().st_nlink==1 else 'This file has multiple hard links.'
+        if path.is_dir() or (not path.exists() and path.parent.is_dir()):
+            return ''
     except (OSError,RuntimeError,ValueError):
-        return False
+        pass
+    return 'Agent could not verify this location as an ordinary file or folder.'
+
+
+def ordinary(path):
+    return not path_reason(path)
 
 
 class Policy:
-    """One request, with additional review before forwarding private results to the web."""
+    """One decision per action. An empty reason permits automatic execution."""
     def __init__(self,mode,workspace,settings,private=False):
         self.mode = mode
         self.workspace = workspace
@@ -69,38 +74,58 @@ class Policy:
         self.web_seen = False
 
     def automatic(self,task,direct,root):
+        return not self.reason(task,direct,root)
+
+    def reason(self,task,direct,root):
         action = task['action']
         if self.mode not in ('balanced','autonomous'):
-            return False
+            return 'Ask always is selected in Tools and approvals.'
         if action in ('search','news','page'):
             self.web_seen = True
             value = unquote(task.get('url',task.get('query','')))
-            if (self.private and not direct) or sensitive_text(value):
-                return False
-            return not re.search(r'[\r\n@]|/(?:home|root|Users)/|[a-zA-Z0-9_=-]{80,}',value)
-        # Tool output from a local source can contain personal details even if it
-        # has an ordinary name. Keep follow-on web requests subject to review.
+            if self.private and not direct:
+                return 'This request also uses local data. Check what will go online.'
+            if sensitive_text(value) or re.search(r'[\r\n@]|/(?:home|root|Users)/|[a-zA-Z0-9_=-]{80,}',value):
+                return 'The web request may include private information.'
+            return ''
         if action in ('read','list','find','info','attached','context','shell'):
             self.private = True
         if action in ('installed','latest','package_status','system_info'):
-            return True
-        if action=='shell':
-            return bool(self.mode=='autonomous' and self.settings['shell'] and not self.web_seen
-                        and ordinary(root) and CHECK_COMMAND.fullmatch(task['command']))
-        if action=='attached':
-            return not self.web_seen and ordinary(Path(task['preview']))
-        if action not in ('read','list','find','info','create','mkdir','edit'):
-            return False
+            return ''
+        if action=='install':
+            return 'Installing software changes your system.'
+        if action=='context':
+            return 'The previous result has been kept on this computer.'
+        if action=='sensitive':
+            return 'This result may contain a credential.'
         if self.web_seen and not direct:
-            return False
-        if action=='edit' and (self.mode!='autonomous' or not task['new'].strip()):
-            return False
+            return 'This step would use local tools after reading external content.'
+        if action=='shell':
+            if self.mode!='autonomous' or not self.settings['shell']:
+                return 'Your settings require review for terminal commands.'
+            if not CHECK_COMMAND.fullmatch(task['command']) or sensitive_text(task['command']):
+                return 'This command goes beyond the routine checks allowed automatically.'
+            return path_reason(root)
+        if action=='attached':
+            return path_reason(Path(task['preview']))
+        if action not in ('read','list','find','info','create','mkdir','edit'):
+            return 'This operation always needs review.'
+        if action=='edit':
+            if self.mode!='autonomous':
+                return 'Balanced mode asks before changing an existing file.'
+            if not task['new'].strip():
+                return 'This change removes text.'
         if root!=self.workspace and not (direct and action=='list' and self.settings['local']):
-            return False
+            return 'This folder is outside the selected workspace.'
         path = root/task['path']
-        if not path.is_relative_to(root) or not ordinary(path):
-            return False
-        if action in ('create','edit') and (path.suffix.lower() in ('.desktop','.service','.timer','.socket')
-                                           or sensitive_text(task.get('preview',task.get('content','')))):
-            return False
-        return True
+        if not path.is_relative_to(root):
+            return 'This location is outside the selected workspace.'
+        reason = path_reason(path)
+        if reason:
+            return reason
+        if action in ('create','edit'):
+            if path.suffix.lower() in ('.desktop','.service','.timer','.socket'):
+                return 'This file can affect how applications or services start.'
+            if sensitive_text(task.get('preview',task.get('content',''))):
+                return 'This change may contain a credential.'
+        return ''

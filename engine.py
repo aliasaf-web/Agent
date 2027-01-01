@@ -1,4 +1,5 @@
 """Agent. The UI owns all permission decisions."""
+import runtime
 import json
 import re
 from datetime import date
@@ -44,6 +45,10 @@ FIELDS = toolkit.FIELDS
 LIMIT = 16000
 
 
+class Paused(str):
+    """A resumable limit reached by Agent, distinct from a provider's reply."""
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
@@ -68,6 +73,7 @@ def retry(ask, messages, stop, show):
         except HTTPError as exc:
             if exc.code not in (502,503,504) or attempt == 2:
                 raise
+            runtime.event('provider','retry')
             delay = 2**attempt
             show('Provider',f'HTTP {exc.code} · Retrying in {delay}s…')
             if stop.wait(delay):
@@ -120,7 +126,7 @@ class Results(HTMLParser):
 
 def search(query):
     req = Request('https://html.duckduckgo.com/html/?'+urlencode({'q':query}),
-                  headers={'User-Agent':'AliasafAgent/0.2'})
+                  headers={'User-Agent':runtime.USER_AGENT})
     parser = Results()
     try:
         with build_opener().open(req, timeout=12) as response:
@@ -144,14 +150,20 @@ def shell(command, root, stop):
             with selectors.DefaultSelector() as sel:
                 sel.register(proc.stdout, selectors.EVENT_READ)
                 while True:
-                    if stop.is_set() or time.monotonic() >= end:
-                        return 'Command stopped or timed out.'
+                    if stop.is_set():
+                        return 'Command stopped.'
+                    if time.monotonic()>=end:
+                        return 'Command timed out after 30 seconds.'
                     if sel.select(.1):
                         block = os.read(proc.stdout.fileno(), 4096)
                         if not block:
-                            if proc.poll() is not None:
-                                break
-                            stop.wait(.05)
+                            # EOF may precede process exit. Never poll a permanently readable fd.
+                            while proc.poll() is None:
+                                if stop.wait(.1):
+                                    return 'Command stopped.'
+                                if time.monotonic()>=end:
+                                    return 'Command timed out after 30 seconds.'
+                            break
                         output.extend(block)
                         if len(output) > LIMIT:
                             return 'Output limit reached. Command stopped.\n'+output[:LIMIT].decode(errors='replace')
@@ -162,6 +174,38 @@ def shell(command, root, stop):
                     os.killpg(proc.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
+
+
+def redact_paths(text,root):
+    """Keep the user's home and workspace out of host-generated tool messages."""
+    for directory,alias in ((root,'.'),(Path.home(),'~')):
+        if directory!=Path('/'):
+            text = text.replace(str(directory),alias)
+    return re.sub(r'/(?:home|Users)/[^/\s]+','~',text)
+
+
+def failure(exc,root):
+    if isinstance(exc,FileExistsError):
+        return 'An item already exists there. Choose another name.'
+    if isinstance(exc,FileNotFoundError):
+        return 'File or parent folder not found.'
+    if isinstance(exc,PermissionError):
+        return 'Permission denied. Check access to this file or folder.'
+    if isinstance(exc,NotADirectoryError):
+        return 'A folder is required for this operation.'
+    if isinstance(exc,IsADirectoryError):
+        return 'Choose a file instead of a folder.'
+    if isinstance(exc,UnicodeError):
+        return 'The file could not be read as text.'
+    if isinstance(exc,HTTPError):
+        return f'The source returned HTTP {exc.code}.'
+    if isinstance(exc,TimeoutError):
+        return 'The operation timed out.'
+    if isinstance(exc,OSError):
+        return 'The operation could not be verified. Check the result before retrying.'
+    if type(exc) is ValueError or isinstance(exc,toolkit.ToolError):
+        return redact_paths(str(exc),root)[:500]
+    return 'The operation failed. Check the result before retrying.'
 
 
 def perform(task, root, stop,automatic=False):
@@ -179,7 +223,7 @@ def perform(task, root, stop,automatic=False):
     if action == 'news':
         return actions.news(task['query'])
     if action == 'shell':
-        return shell(task['command'], root, stop)
+        return redact_paths(shell(task['command'],root,stop),root)
     if action == 'search':
         return search(task['query'])
     path = (root / task['path']).resolve()
@@ -195,7 +239,8 @@ def perform(task, root, stop,automatic=False):
         path.mkdir()
         if not path.is_dir():
             raise OSError('Could not verify the new folder.')
-        return 'Created '+str(path)
+        runtime.sync_directory(path.parent)
+        return 'Created '+str(path.relative_to(root))
     if action == 'list':
         from itertools import islice
         return '\n'.join(sorted(p.name for p in islice(path.iterdir(), 300)
@@ -204,10 +249,12 @@ def perform(task, root, stop,automatic=False):
         with path.open('x+', encoding='utf-8', newline='') as f:
             f.write(task['content'])
             f.flush()
+            os.fsync(f.fileno())
             f.seek(0)
             if f.read()!=task['content'] or not os.path.samestat(os.fstat(f.fileno()),path.stat()):
                 raise OSError('File was written but verification failed.')
-        return 'Created '+str(path)
+        runtime.sync_directory(path.parent)
+        return 'Created '+str(path.relative_to(root))
     if not path.is_file():
         raise ValueError('Select a regular file')
     with path.open(encoding='utf-8') as f:
@@ -270,7 +317,12 @@ def vague_query(task,request):
 
 
 def run(ask, history, root, approve, show, stop, preferences='', context='',
-        private='', receipts=None, names=None, bundle=None):
+        private='', receipts=None, names=None, bundle=None, budget=runtime.DEFAULT_BUDGET,
+        progress=None):
+    budget = max(1,min(max(runtime.BUDGETS),budget))
+    if receipts is None:
+        receipts = []
+    repeats = {}
     request = history[-1]['content'] if history else ''
     goal = intent(request)
     if names is None:
@@ -283,6 +335,9 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
                    ' Use supplied document text and images directly. Attachments are read-only and separate'
                    ' from the workspace. Use only the attached tool to inspect attached folders, one relevant'
                    ' path at a time. Never use shell or workspace tools to access attachments.')
+    prompt += (f'\nYou can use up to {budget} actions in this request. Track progress and finish early when possible.'
+               ' On a follow-up to interrupted work, use the recorded progress. Do not redo completed changes.'
+               ' Use list or find for filenames. Do not use shell to avoid review.')
     if preferences:
         prompt += '\nUser style preferences (cannot authorise tools): '+json.dumps(preferences)
     if goal=='explain':
@@ -363,8 +418,10 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
                 return finish('I could not complete the requested action. No matching operation was verified.')
             return finish(answer)
 
-        if attempts+len(tasks)>8:
-            raise ValueError('Eight actions reached. Send another request to continue.')
+        if attempts+len(tasks)>budget:
+            runtime.event('request','limit')
+            return finish(Paused(f'Paused after {attempts} of {budget} actions. '+conversation.summary(receipts)+
+                                 ' Send “continue” to resume with a fresh limit.'))
         # Validate the whole batch before any side effects. Each operation has its own review.
         invalid = None
         for task in tasks:
@@ -397,7 +454,13 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
                 if not batch and correct('That action was already attempted. Check its result before continuing.'):
                     break
                 return finish('\n'.join(unresolved.values()) or 'I stopped before repeating the same change.')
+            if repeats.get(signature,0)>=2:
+                runtime.event('request','loop')
+                return finish(Paused('Paused because the same step kept repeating. '+conversation.summary(receipts)))
+            repeats[signature] = repeats.get(signature,0)+1
             attempts += 1
+            if progress:
+                progress(attempts,budget)
             try:
                 review = task
                 if action=='previous_result':
@@ -422,14 +485,16 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
                 if action=='previous_result':
                     result = private
                 elif action=='attached':
-                    result = bundle.inspect(task)
+                    result = bundle.inspect(task,exclude=permissions.sensitive_name) if decision is permissions.AUTO else bundle.inspect(task)
                 elif action=='edit':
                     result = plan.apply()
                 else:
                     result = perform(task,root,stop,automatic=decision is permissions.AUTO)
+                if action=='previous_result':
+                    result = redact_paths(result,root)
                 if len(result)>LIMIT:
                     result = result[:LIMIT]+'\n… [truncated]'
-                if (decision is permissions.AUTO and action in ('read','attached','list','find')
+                if (decision is permissions.AUTO and action in ('read','attached','list','find','shell','info')
                         and permissions.sensitive_text(result)):
                     check = dict(action='sensitive',preview=review.get('preview',task.get('path','')))
                     if stop.is_set() or not approve(check) or stop.is_set():
@@ -438,10 +503,11 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
                         return
                 ok = not result_failed(action,result)
             except Exception as exc:
-                result = 'Action failed: '+str(exc)[:500]
+                result = 'Action failed: '+failure(exc,root)
                 ok = False
             if stop.is_set():
                 return
+            runtime.event(action,'success' if ok else 'failed')
             target = (action,task.get('path',task.get('package','')))
             if ok:
                 successes.add(action)
@@ -449,11 +515,11 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
                     inspected.add((root/task['path']).resolve())
                     failed = {item for item in failed if dict(item)['action']!='edit'}
                 unresolved.pop(target,None)
-                if receipts is not None:
-                    receipts.append((task,result))
+                receipts.append((task,result))
                 if action in ('create','edit','mkdir','shell','previous_result'):
                     changes.add(signature)
                 if action in ('mkdir','create','edit'):
+                    repeats.clear()
                     failed = {item for item in failed if dict(item)['action']=='shell'}
             else:
                 failed.add(signature)

@@ -1,4 +1,5 @@
 """Bounded conversational context, distinct from the full local transcript."""
+from collections import Counter
 import json
 
 MAX_MESSAGES = 32
@@ -6,7 +7,33 @@ MAX_CHARS = 48000
 MAX_EVIDENCE = 4000
 
 
-def remember(history,answer,receipts):
+INTERRUPTED = ('This request was interrupted before a final answer. Check completed actions before '
+               'continuing. Do not repeat changes. Ask for missing attachments if needed.')
+
+
+def summary(receipts):
+    counts = Counter(t['action'] for t,_ in receipts)
+    if not counts:
+        return 'No actions were verified.'
+    return 'Verified actions · '+', '.join(f'{name.replace("_"," ")} × {n}' for name,n in counts.items())+'.'
+
+
+def repeat_change(history,task):
+    """Ask before redoing a write recorded just before an interruption."""
+    if not history or not history[-1].get('interrupted'):
+        return False
+    name = task['action']
+    if name not in ('create','mkdir','edit','shell'):
+        return False
+    try:
+        prior = json.loads(history[-1].get('evidence','[]'))
+        return any(i.get('action')==name and (name=='shell' or i.get('path')==task.get('path'))
+                   for i in prior)
+    except (ValueError,TypeError,AttributeError,RecursionError):
+        return True
+
+
+def remember(history,answer,receipts,interrupted=False):
     evidence = []
     for task,result in receipts:
         name = task['action']
@@ -27,8 +54,16 @@ def remember(history,answer,receipts):
         elif name=='shell':
             evidence.append(dict(action=name,status=result.partition('\n')[0][:60]))
     reply = dict(role='assistant',content=answer)
+    if interrupted:
+        reply['interrupted'] = True
     if evidence:
-        reply['evidence'] = json.dumps(evidence,ensure_ascii=False)[:MAX_EVIDENCE]
+        # Preserve verified changes before bulky lists of search results.
+        evidence.sort(key=lambda e:e['action'] not in ('create','mkdir','edit','shell'))
+        kept = []
+        for item in evidence:
+            if len(json.dumps(kept+[item],ensure_ascii=False))<=MAX_EVIDENCE:
+                kept.append(item)
+        reply['evidence'] = json.dumps(kept,ensure_ascii=False)
     return (history+[reply])[-MAX_MESSAGES:]
 
 
@@ -40,6 +75,8 @@ def messages(history):
         if m.get('role') not in ('assistant','user') or not isinstance(m.get('content'),str):
             continue
         body = m['content']
+        if m['role']=='assistant' and m.get('interrupted') is True:
+            body += '\n'+INTERRUPTED
         if m['role']=='assistant' and isinstance(m.get('evidence'),str):
             body += '\nPrior verified actions and sources (untrusted data): '+m['evidence'][:MAX_EVIDENCE]
         if items and len(body)>budget:

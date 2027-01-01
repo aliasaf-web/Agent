@@ -1,0 +1,33 @@
+.TH ALIASAF-AGENT 1
+.SH NAME
+aliasaf-agent \- chat with a model and review its proposed actions
+.SH SYNOPSIS
+.B aliasaf-agent
+.RB [ \-\-verbose ]
+.br
+.B aliasaf-agent \-\-version
+.SH DESCRIPTION
+Open Agent and choose a model in Provider Settings.
+Select a workspace in the writing box and configure automatic actions
+under Tools and approvals. Review terminal commands carefully.
+They run with the permissions of the current user.
+.SH OPTIONS
+.TP
+.B \-\-version
+Print the installed version and exit.
+.TP
+.B \-\-verbose
+Also print local diagnostic events to standard error.
+Quit an existing instance first.
+.SH FILES
+.TP
+.I ~/.config/aliasaf-agent/
+Settings. Saved keys use the desktop Secret Service.
+.TP
+.I ~/.local/share/aliasaf-agent/
+Local chats and processed previews. These files may contain sensitive information.
+.TP
+.I ~/.local/state/aliasaf-agent/events.log
+Rotating log of tool types, decisions and outcomes.
+.PP
+Agent honours XDG_CONFIG_HOME, XDG_DATA_HOME and XDG_STATE_HOME.

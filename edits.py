@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import stat
 import tempfile
+import runtime
 
 MAX_BYTES = 1_000_000
 
@@ -32,6 +33,7 @@ class Edit:
                 raise ValueError('The file changed after preview. Review a fresh copy.')
             os.replace(temp,self.path)
             temp = None
+            runtime.sync_directory(self.path.parent)
             if self.path.read_bytes()!=self.after:
                 raise OSError('Could not verify the edited file.')
             return 'Updated and verified '+self.path.name
@@ -45,6 +47,8 @@ def prepare(root,task):
     if path.is_symlink() or not path.resolve().is_relative_to(root):
         raise ValueError('Choose a regular workspace file.')
     path = path.resolve()
+    if not os.access(path.parent,os.W_OK | os.X_OK):
+        raise ValueError('Choose a file in a folder you can write to.')
     info = path.stat()
     if (not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or info.st_size>MAX_BYTES
             or info.st_uid!=os.getuid() or info.st_mode & (stat.S_ISUID | stat.S_ISGID)

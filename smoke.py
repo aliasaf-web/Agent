@@ -369,4 +369,81 @@ with tempfile.TemporaryDirectory() as tmp:
     dialog = agent.win.get_visible_dialog()
     assert dialog.get_title()=='Tools and approvals'
     dialog.force_close()
+    # Simulate a provider failure after a durable change and reopen the chat.
+    agent.clear()
+    agent.set_workspace(Path(tmp))
+    agent.entry.set_text('Write progress.txt and summarise it')
+    denied = app.HTTPError('https://example.invalid/',429,'Rate limit',{},None)
+    with patch.object(app.pv,'chat',side_effect=[call('create',path='progress.txt',content='checkpoint'),denied]) as model:
+        agent.send()
+        while agent.job:
+            context.iteration(True)
+        assert model.call_count==2 and agent.transcript[-1][0]=='Provider error'
+        assert str(tmp) not in str(model.call_args.args[3][-1])
+    assert (Path(tmp)/'progress.txt').read_text()=='checkpoint'
+    interrupted = agent.active_chat
+    restored = app.storage.Chats().records[interrupted]['history']
+    assert restored[-1]['interrupted'] and 'progress.txt' in restored[-1]['evidence']
+    assert 'checkpoint' not in str(restored)
+    agent.clear()
+    agent.restore_chat(interrupted)
+    with patch.object(app.pv,'chat',return_value='It was written.') as model:
+        agent.entry.set_text('try again')
+        agent.send()
+        while agent.job:
+            context.iteration(True)
+        sent = model.call_args.args[3]
+        assert sent[-3]['content']=='Write progress.txt and summarise it'
+        assert 'interrupted' in sent[-2]['content'] and 'progress.txt' in sent[-2]['content']
+        assert not agent.history[-1].get('interrupted')
+
+    # Read an ordinary filename with a sensitive payload. Denial must prevent a second model call.
+    agent.clear()
+    (Path(tmp)/'draft.txt').write_text('password=synthetic-value')
+    with patch.object(app.pv,'chat',return_value=call('read',path='draft.txt')) as model:
+        agent.entry.set_text('Read draft.txt')
+        agent.send()
+        while not agent.win.get_visible_dialog():
+            context.iteration(True)
+        dialog = agent.win.get_visible_dialog()
+        assert dialog.get_heading()=='Share sensitive text?'
+        assert 'credential' in dialog.get_body()
+        dialog.emit('response','cancel')
+        dialog.force_close()
+        while agent.job:
+            context.iteration(True)
+        model.assert_called_once()
+        assert 'synthetic-value' not in agent.active_chat.read_text()
+        assert agent.transcript[-1][1]=='Sharing cancelled.'
+        assert 'Approval declined' in agent.history[-1]['content']
+
+    # A late Allow from an old dialog must never authorise a stopped job.
+    agent.clear()
+    set_mode(0)
+    with patch.object(app.pv,'chat',return_value=call('mkdir',path='must-not-run')):
+        agent.entry.set_text('Make a folder')
+        agent.send()
+        while not agent.win.get_visible_dialog():
+            context.iteration(True)
+        dialog = agent.win.get_visible_dialog()
+        assert 'Ask always' in dialog.get_body()
+        agent.send()
+        dialog.emit('response','allow')
+        dialog.force_close()
+        assert not agent.job and agent.transcript[-1][0]=='Stopped'
+    set_mode(1)
+    agent.clear()
+    agent.controls.emit('clicked')
+    dialog = agent.win.get_visible_dialog()
+    assert agent.budget_row.get_selected()==1
+    agent.budget_row.set_selected(0)
+    assert json.loads(app.CONFIG.read_text())['action_budget']==8
+    dialog.force_close()
+    exchange('Make these folders',[call('mkdir',path=f'part{i}') for i in range(9)])
+    assert 'Paused after 8 of 8' in agent.transcript[-1][1]
+    assert agent.history[-1]['interrupted']
+    assert not (Path(tmp)/'part8').exists()
+    exchange('continue',[call('mkdir',path='part8'),'Finished'])
+    assert (Path(tmp)/'part8').is_dir()
+    assert not (Path(tmp)/'must-not-run').exists()
     agent.win.close()

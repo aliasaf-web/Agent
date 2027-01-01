@@ -72,10 +72,10 @@ class PermissionTests(unittest.TestCase):
         self.assertFalse(self.allow('balanced','page',url='https://example.org/?token=abc1234'))
 
     def test_commands_require_review_by_default(self):
-        for command in ('pwd','ls -lh','date','uname -a','echo hello','python3 --version'):
+        for command in ('pwd','date','uname -m','echo hello','python3 --version'):
             self.assertTrue(self.allow('autonomous','shell',command=command))
             self.assertFalse(self.allow('balanced','shell',command=command))
-        for command in ('rm notes','ls; rm notes','pwd && rm notes','pwd\nrm notes','python3 app.py',
+        for command in ('ls','ls -lh','whoami','uname -a','rm notes','ls; rm notes','pwd && rm notes','pwd\nrm notes','python3 app.py',
                         'ls >a','echo $(id)','echo x | sh','apt install anything','sh -c pwd','cat ~/.env'):
             self.assertFalse(self.allow('autonomous','shell',command=command),command)
         self.config['shell'] = False

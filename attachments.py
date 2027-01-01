@@ -34,7 +34,10 @@ def _bytes(fd):
 
 
 def _image(data):
-    from PIL import Image, ImageOps
+    try:
+        from PIL import Image, ImageOps
+    except ImportError as exc:
+        raise ValueError('Image support is missing. Install python3-pil and reopen Agent.') from exc
     try:
         with Image.open(BytesIO(data),formats=['PNG','JPEG','WEBP','GIF']) as original:
             if original.width*original.height>32_000_000:
@@ -210,7 +213,7 @@ class Bundle:
             raise ValueError('Choose a visible file or subfolder within the attached folder.')
         return item,relative
 
-    def inspect(self,task):
+    def inspect(self,task,exclude=None):
         """Open only the approved target beneath the selected directory, never following links."""
         item,relative = self.folder_target(task)
         fd = None
@@ -226,7 +229,8 @@ class Bundle:
                 names = []
                 with os.scandir(fd) as files:
                     for file in files:
-                        if file.name.startswith('.') or file.is_symlink() or not file.name.isprintable():
+                        if (file.name.startswith('.') or file.is_symlink() or not file.name.isprintable()
+                                or (exclude and exclude(file.name))):
                             continue
                         if file.is_dir(follow_symlinks=False):
                             names.append(file.name+'/')

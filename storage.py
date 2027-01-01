@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import re
 import shutil
-import tempfile
+import runtime
 import time
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -22,17 +22,7 @@ def profile(url, model):
 
 
 def _write(dest,data):
-    dest.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
-    temp = None
-    try:
-        with tempfile.NamedTemporaryFile('w',dir=dest.parent,delete=False,encoding='utf8') as f:
-            temp = Path(f.name)
-            json.dump(data,f,ensure_ascii=False)
-        os.replace(temp,dest)
-        temp = None
-    finally:
-        if temp is not None:
-            temp.unlink(missing_ok=True)
+    runtime.write_json(dest,data)
 
 
 def save(kind,data):
@@ -155,6 +145,39 @@ class Chats:
                 except OSError:
                     continue
             self.records[path] = data
+        self.collect_previews()
+
+    def collect_previews(self):
+        """Only retire old generated preview pairs whose chat is definitely gone."""
+        parent = DATA/'previews'
+        if parent.is_symlink() or (DATA/'chats').is_symlink():
+            return
+        cutoff = time.time()-7*86400
+        try:
+            folders = list(parent.iterdir())
+        except OSError:
+            return
+        for folder in folders:
+            try:
+                if (folder.is_symlink() or not folder.is_dir() or
+                        not re.fullmatch(r'[0-9a-f]{32}\.json',folder.name) or
+                        folder.stat().st_mtime>=cutoff):
+                    continue
+                chat = DATA/'chats'/folder.name
+                try:
+                    chat.lstat()
+                except FileNotFoundError:
+                    pass
+                else:
+                    continue  # Preserve data for unparseable or inaccessible chats too.
+                for f in folder.iterdir():
+                    if (re.fullmatch(r'[0-9a-f]{32}\.(view|thumb)',f.name) and
+                            not f.is_symlink() and f.is_file() and f.stat().st_mtime<cutoff):
+                        f.unlink()
+                if not any(folder.iterdir()):
+                    folder.rmdir()
+            except OSError:
+                runtime.event('preview','failed')
 
     def recent(self):
         return sorted(self.records,key=lambda p:self.records[p]['updated_ns'],reverse=True)
@@ -193,12 +216,20 @@ class Chats:
         if path not in self.records:
             raise KeyError(path)
         directory = self._directory(path)
-        if directory.exists():
-            shutil.rmtree(directory)
         path.unlink(missing_ok=True)
+        try:
+            if directory.exists():
+                shutil.rmtree(directory)
+            runtime.sync_directory(path.parent)
+        except OSError:
+            runtime.event('preview','failed')
+            cleaned = False
+        else:
+            cleaned = True
         self.images.pop(path,None)
         self.pending.discard(path)
         del self.records[path]
+        return cleaned
 
     def _directory(self,path):
         parent = DATA/'previews'
@@ -229,14 +260,7 @@ class Chats:
         directory.mkdir(mode=0o700,exist_ok=True)
         for key,pair in self.images[path].items():
             for suffix,content in zip(('.thumb','.view'),pair):
-                with tempfile.NamedTemporaryFile(dir=directory,delete=False) as f:
-                    try:
-                        f.write(content)
-                        f.flush()
-                        os.replace(f.name,directory/(key+suffix))
-                    finally:
-                        Path(f.name).unlink(missing_ok=True)
-        self.images.pop(path)
+                runtime.replace(directory/(key+suffix),content)
 
     def flush(self):
         for path in tuple(self.pending):
@@ -244,6 +268,8 @@ class Chats:
                 self._save_images(path)
                 _write(path,self.records[path])
             except (OSError,ValueError,TypeError):
+                runtime.event('chat','failed')
                 continue
+            self.images.pop(path,None)
             self.pending.remove(path)
         return not self.pending

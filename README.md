@@ -4,14 +4,14 @@ A general-purpose AI assistant for conversation, writing, research and tasks tha
 
 ## Install
 
-Download [aliasaf-agent_0.9.0_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_0.9.0_all.deb) and run these commands from the download folder.
+Close Agent before upgrading. Download [aliasaf-agent_1.0.0_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_1.0.0_all.deb) and run these commands from the download folder.
 
 ```sh
-sudo apt install ./aliasaf-agent_0.9.0_all.deb
+sudo apt install ./aliasaf-agent_1.0.0_all.deb
 aliasaf-agent
 ```
 
-You can also open **Agent** from the applications menu.
+You can also open **Agent** from the applications menu. See the [release notes](CHANGELOG.md) and [MIT licence](LICENSE).
 
 ## Working with Agent
 
@@ -23,7 +23,13 @@ Write naturally and ask follow-up questions in the same chat. With a model selec
 - **Copy whole chat** is beside **New chat** in the top bar. Press **Ctrl+Shift+C** to copy messages, code and source URLs together. Review the text for private information before sharing.
 - **Reply preferences** in **Tools and approvals** lets you save optional instructions. This text is included in model requests. Keep secrets out of it.
 
-Agent offers native tools to the selected model. For servers that reject tool definitions, it can retry using text-based JSON requests. The same validation and approvals apply to both. Each request can run up to eight operations. If an operation needs approval, the next one waits. An operation that already succeeded is not replayed on a model request retry.
+Agent offers native tools to the selected model. For servers that reject tool definitions, it can retry using text-based JSON requests. The same validation and approvals apply to both. If an operation needs approval, the next one waits.
+
+### Continuing a task
+
+Choose **Tools and approvals → Actions per request** to set a limit of 8, 24 (default) or 48 actions. More steps can use more model credits. A batch that would exceed the remaining limit pauses before any of its actions run. Agent also pauses if a step keeps repeating.
+
+When Agent pauses, send **continue** in the same chat. After a provider failure, fix the connection or quota issue and send **try again**. Agent saves the original message and compact records of verified actions as it works. The model can use that context even after reopening the chat. A new turn gives it a fresh action limit. Check unfinished changes before continuing, especially after using Stop. Attach any files or images the model needs again.
 
 ## Local package management
 
@@ -51,11 +57,11 @@ The installer rejects removal plans and checks the installed version after APT c
 
 The app appends the API paths. Keep credentials out of URLs. If discovery is unavailable, enter exact model IDs separated by commas under **Manual model IDs**. These stay alongside discovered models. Some providers include models that do not support chat or are unavailable to your account. The connection test does not run a paid generation.
 
-Agent uses Debian's libsecret-tools and a desktop Secret Service such as GNOME Keyring. If the keyring is missing or locked, the app warns you and uses the entered key for the current session only. Unlock the keyring and save the key again. The app never writes the API key field to the settings or chat files. Use **Forget saved key** to remove a key before changing a custom server address.
+Agent uses Debian's libsecret-tools and a desktop Secret Service such as GNOME Keyring. If the keyring is missing or locked, the app warns you and uses the entered key for the current session only. Unlock the keyring and save the key again. The app never writes the API key field to the settings or chat files. Use **Forget saved key** to remove a key before changing a custom server address. If an upgrade changes a preset address, Agent disables that connection and shows the old address. Check the new destination before entering a key again. You can remove the old entry in your desktop keyring manager.
 
 On upgrade from 0.3.0, the previous URL, model and saved profiles are imported. Enter keys once because the older version kept them in memory. The original profile files remain on disk. Chat history, the working folder and direct tools are preserved.
 
-## Chat interface in 0.9.0
+## Chat interface
 
 - The rectangular writing box expands as you type. Press **Enter** to send and **Shift+Enter** to insert a line break. Long drafts scroll inside the box. The send button becomes Stop during a request.
 - Choose a model inside the writing box or open Provider Settings from there.
@@ -74,7 +80,7 @@ Check the provider shown in the composer. Pressing **Send** shares the selected 
 
 Sent photos stay visible in the chat. Click a photo to enlarge it and toggle actual size. Documents and folders appear as cards. Image-only messages show the image without an automatic caption. Older chats saved only the filenames, so they show cards.
 
-Agent stores a thumbnail and a larger processed image locally under `~/.local/share/aliasaf-agent/previews/` by default. Deleting the chat removes those copies. The chat history sent to the model contains names and messages, including anything the model quotes. Agent excludes preview data and the original file contents from subsequent turns. Attach an item again if you need the model to inspect it again.
+Agent stores a thumbnail and a larger processed image locally under `~/.local/share/aliasaf-agent/previews/` by default. Deleting the chat also attempts to remove those copies. At startup, Agent checks for orphaned previews. It only removes generated previews older than seven days in old preview folders whose matching chat file is missing. The chat history sent to the model contains names and messages, including anything the model quotes. Agent excludes preview data and the original file contents from subsequent turns. Attach an item again if you need the model to inspect it again.
 
 - Text and source files support UTF-8 and UTF-16 with a byte order mark. Agent extracts text from PDFs, DOCX and ODT on your computer. For scanned pages or graphics, attach images.
 - Images require a model with vision support. Still PNG, JPEG, WebP and GIF files are resized to fit 2048 × 2048 pixels.
@@ -89,9 +95,9 @@ Choose **Tools and approvals → Approval level**. This setting applies across c
 | --- | --- |
 | Ask always | Send files and images you explicitly attach. Each tool request needs approval. |
 | Balanced (default) | Also search the web, check news, read public pages, inspect ordinary workspace and attached files, check system and package details, and create new workspace files and folders. |
-| Autonomous | Also edit ordinary workspace files and run a limited set of routine commands such as `pwd`, `ls -lh`, `uname -a` and `free -h`. |
+| Autonomous | Also edit ordinary workspace files and run a limited set of routine commands such as `pwd`, `uname -m`, `nproc` and `free -h`. |
 
-Installations, destructive commands, scripts, other unrestricted commands and sharing a previous private result still require review. Mixing local files and public web requests in a single task can also require review. Agent checks for sensitive names and common credential patterns. These checks can miss private information, especially in images. Check the selected workspace and attachments before sending.
+Approval dialogs explain why Agent is asking. Automatic model listings omit hidden and potentially sensitive names. Shell directory listings require review. Installations, destructive commands, scripts, other unrestricted commands and sharing a previous private result still require review. Mixing local files and public web requests in a single task can also require review. Agent checks for sensitive names and common credential patterns. These checks can miss private information, especially in images. Check the selected workspace and attachments before sending.
 
 **Quick web results** shows direct results for explicit web requests. **Other personal folders** allows direct local listings outside the workspace in Balanced and Autonomous. Turning off **Allow terminal and install requests** blocks both. These switches reset when opening a chat or changing workspace.
 
@@ -101,16 +107,44 @@ Chats save automatically as plain text JSON with user-only permissions in `~/.lo
 
 ## Permissions and limits
 
-Read the destination and preview before approving. Model-backed requests share prompts, recent model conversation and approved tool results with the selected provider. Tool outputs are capped at about 16,000 characters each. File listings include up to 300 entries. Public page reading accepts text and HTML up to 1.5 MB over HTTPS on port 443. It does not run JavaScript, use logged-in sessions or follow redirects. Some pages require a browser.
+Read the destination and preview before approving. Model-backed requests share prompts, recent model conversation and approved tool results with the selected provider. Tool outputs are capped at about 16,000 characters each. Workspace listings include up to 300 entries. File searches stop after 100 matches or 20,000 entries. Public page reading accepts text and HTML up to 1.5 MB over HTTPS on port 443. It does not run JavaScript, use logged-in sessions or follow redirects. Some pages require a browser.
 
 **Shell commands have your full user permissions and can affect files outside the chosen folder or access the network.** The folder sets the working directory. Review the entire command before approving. Avoid running this app as root. Shell commands have a 30 second timeout and limited output. Stop prevents further steps but cannot undo changes or retract network requests. Already running requests may finish in the background.
 
+## Diagnostics and local data
+
+Run `aliasaf-agent --version` to check your version. Quit Agent and run `aliasaf-agent --verbose` to also print diagnostic events in the terminal. The local event log records timestamps, versions, operation types, decisions and outcomes. Its format excludes prompts, keys, commands, paths and file contents. Review any terminal output before sharing it. See [Security and privacy](SECURITY.md) for reporting guidance.
+
+| Default location | What remains after `sudo apt remove aliasaf-agent` |
+| --- | --- |
+| `~/.config/aliasaf-agent/` | Settings, provider addresses, model lists and reply preferences |
+| `~/.local/share/aliasaf-agent/` | Chats, image previews and any legacy profiles |
+| `~/.local/state/aliasaf-agent/` | `events.log` and up to one rotated copy, about 256 KiB each |
+| Desktop Secret Service | Saved API keys. Use **Forget saved key** before removing the app if you want to clear them. |
+
+The corresponding XDG config, data and state variables override these defaults. Deleting local data cannot retract requests already shared with a provider. Files you created in your workspace remain there.
+
 ## Build and test from the repository
 
+On Debian 13, run the following from the project root.
+
 ```sh
+sudo apt install python3 python3-pil poppler-utils desktop-file-utils xvfb xauth dbus-x11
 python3 -m unittest -v
+desktop-file-validate agent.desktop
 sh build.sh
-sudo apt install ./aliasaf-agent_0.9.0_all.deb
+sh check-package.sh
+sudo apt install "./aliasaf-agent_$(cat VERSION)_all.deb"
+GTK_A11Y=none GSK_RENDERER=cairo timeout 60s xvfb-run -a dbus-run-session -- python3 smoke.py
 ```
 
-To smoke test the installed app with a simulated provider, install xvfb, xauth and dbus-x11 and run `GTK_A11Y=none timeout 30s xvfb-run -a dbus-run-session -- python3 smoke.py`. Remove the app with `sudo apt remove aliasaf-agent`. Settings remain in `~/.config/aliasaf-agent/` by default.
+Run just one test with `python3 -m unittest -v test_attachments.AttachmentTests.test_pdf`. The GTK checks use the installed app with simulated model replies and a temporary chat directory. The package comparison checks the rebuilt payload and control files against the release in `packages/`. Run it on a release checkout or after staging an updated package.
+
+### Contributing
+
+- `app.py` coordinates requests, approvals and chat state. See `interface.py`, `attachment_ui.py`, `provider_ui.py` and `presentation.py` for the interface.
+- `engine.py` runs each step. `toolkit.py` validates model calls, `providers.py` manages connections and keys, and `conversation.py` builds the bounded model context.
+- `permissions.py` decides which actions need review. `actions.py`, `edits.py`, `attachments.py`, `webpage.py` and `packages.py` implement local and network operations.
+- `storage.py` manages chats and previews. `runtime.py` owns durable writes, release metadata and diagnostics.
+
+Include a regression test with a fix. Keep sample data synthetic. For releases, update `VERSION`, the top entry in `CHANGELOG.md` and the download link. Rebuild the package, copy it into `packages/` and compare it with a fresh build before publishing.

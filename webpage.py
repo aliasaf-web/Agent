@@ -1,4 +1,5 @@
 """Read an approved public HTTPS document without scripts, cookies or redirects."""
+import runtime
 from html.parser import HTMLParser
 from http.client import HTTPSConnection
 import ipaddress
@@ -75,7 +76,7 @@ def read(url):
     host,target = address(url)
     conn = PublicConnection(host,timeout=12)
     try:
-        conn.request('GET',target,headers={'Accept':'text/html, text/plain','User-Agent':'Agent/0.6'})
+        conn.request('GET',target,headers={'Accept':'text/html, text/plain','User-Agent':runtime.USER_AGENT})
         response = conn.getresponse()
         if response.status!=200:
             raise ValueError(f'Page returned HTTP {response.status}. Redirects require a separate request.')

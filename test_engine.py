@@ -46,9 +46,21 @@ class Test(unittest.TestCase):
         self.assertIsNone(e.run(None,[],self.root,None,None,self.stop))
 
     def test_budget(self):
-        with self.assertRaisesRegex(ValueError,'Eight'):
-            e.run(lambda _: '{"action":"list","path":"."}',[],self.root,
-                  lambda _:True,lambda *_:None,self.stop)
+        replies = iter('{"action":"mkdir","path":"step%d"}'%i for i in range(9))
+        steps = []
+        answer = e.run(lambda _:next(replies),[],self.root,lambda t:True,lambda *_:None,
+                       self.stop,budget=8,progress=lambda n,total:steps.append((n,total)))
+        self.assertIn('Paused after 8 of 8',answer)
+        self.assertIn('mkdir × 8',answer)
+        self.assertEqual(steps,[(i,8) for i in range(1,9)])
+        self.assertFalse((self.root/'step8').exists())
+
+    def test_read_loop_stops_early(self):
+        receipts = []
+        answer = e.run(lambda _: '{"action":"list","path":"."}',[],self.root,
+                       lambda _:True,lambda *_:None,self.stop,receipts=receipts)
+        self.assertIn('repeating',answer)
+        self.assertEqual(len(receipts),2)
 
     def test_command(self):
         self.assertEqual(self.act(action='shell',command='printf ok'),'Exit 0\nok')

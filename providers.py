@@ -1,9 +1,8 @@
 """Provider catalogue, secure key storage and model discovery. No UI dependencies."""
 import json
-import os
 from pathlib import Path
 import subprocess
-import tempfile
+import runtime
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener
 
@@ -66,6 +65,13 @@ class Catalogue:
     def __init__(self, saved, legacy=()):
         mode = saved.get('approval_mode','balanced')
         self.approval_mode = mode if mode in permissions.MODES else 'ask'
+        budget = saved.get('action_budget')
+        self.action_budget = budget if type(budget) is int and budget in runtime.BUDGETS else runtime.DEFAULT_BUDGET
+        self.changed_endpoints = {}
+        if isinstance(saved.get('changed_endpoints'),dict):
+            for kind,url in saved['changed_endpoints'].items():
+                if kind in FIXED and isinstance(url,str) and url!=PRESETS[kind][1]:
+                    self.changed_endpoints[kind] = url
         self.preferences = saved.get('preferences','') if isinstance(saved.get('preferences'),str) else ''
         self.providers = {k:spec(k,url) for k,(_,url) in PRESETS.items()}
         self.active = []
@@ -82,6 +88,9 @@ class Catalogue:
                 url = endpoint(item['url']) if item['url'] else ''
                 p = spec(kind,url)
                 if url != p['url']:
+                    # A saved key belongs to the exact old endpoint. Never transfer it.
+                    if item.get('enabled') or item.get('stored'):
+                        self.changed_endpoints[kind] = url
                     continue
                 p['enabled'] = bool(url and item.get('enabled'))
                 p['stored'] = bool(item.get('stored'))
@@ -134,6 +143,8 @@ class Catalogue:
             if self.active and self.active[0]==pid:
                 self.active = []
         self.providers[pid] = p
+        if p['enabled']:
+            self.changed_endpoints.pop(pid,None)
         self.reconcile()
 
     def select(self,pair):
@@ -161,11 +172,10 @@ class Catalogue:
         path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
         data = dict(folder=str(folder),active=self.active,stars=self.stars,recent=self.recent,
                     preferences=self.preferences,approval_mode=self.approval_mode,
+                    action_budget=self.action_budget,changed_endpoints=self.changed_endpoints,
                     providers={pid:{k:p[k] for k in ('url','enabled','stored','manual','models')}
                                for pid,p in self.providers.items()})
-        with tempfile.NamedTemporaryFile('w',dir=path.parent,delete=False) as f:
-            json.dump(data,f)
-        os.replace(f.name,path)
+        runtime.write_json(path,data)
 
 
 class Keyring:

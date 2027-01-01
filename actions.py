@@ -1,4 +1,5 @@
 """Direct requests run without model access or shell commands."""
+import runtime
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from itertools import islice
@@ -134,7 +135,7 @@ def local_folder(task,root):
 
 
 def feed(url):
-    req = Request(url,headers={'User-Agent':'AliasafAgent/0.2'})
+    req = Request(url,headers={'User-Agent':runtime.USER_AGENT})
     with build_opener().open(req,timeout=12) as response:
         raw = response.read(2_000_000)
     if b'<!ENTITY' in raw.upper():
