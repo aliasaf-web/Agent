@@ -214,14 +214,12 @@ with tempfile.TemporaryDirectory() as tmp:
     agent.policy['web'] = True
     sample = 'Example headline\n30 Dec 2026 · 21:03 UTC\nDescription\nhttps://example.org/article'
     app.engine.search = lambda _: sample
-    # One generic search: the model supplies the query. Nothing names a
-    # newspaper, a feed or a region on its behalf.
-    for prompt,query,by_model in [('tell me the latest news','latest news',True),
-                                  ('search online for Debian','Debian',False)]:
+    # One generic search: the model supplies the query, and nothing names a
+    # newspaper, a feed or a region on its behalf. A connected model also sees
+    # every request: the shortcuts exist only when no model is selected.
+    for prompt,query in [('tell me the latest news','latest news'),
+                         ('search online for Debian','Debian')]:
         agent.clear()
-        if not by_model:
-            # The shortcut path only applies with Quick web results on.
-            agent.policy['web'] = True
         with patch.object(app.pv,'chat',side_effect=iter([call('search',query=query),
                                                           'Here it is.'])):
             agent.entry.set_text(prompt)
@@ -229,16 +227,8 @@ with tempfile.TemporaryDirectory() as tmp:
             while agent.job:
                 context.iteration(True)
         kinds = [title for title,_ in agent.transcript]
+        assert kinds==['You','Search results','Agent'],kinds
         assert 'https://example.org/article' in str(agent.transcript)
-        if by_model:
-            assert kinds==['You','Search results','Agent'],kinds
-        else:
-            assert kinds==['You','Search'],kinds
-            block = agent.log.get_last_child()
-            card = block.get_last_child().get_prev_sibling()
-            link = card.get_last_child()
-            assert isinstance(link,app.Gtk.LinkButton),type(link)
-            assert link.get_uri() == 'https://example.org/article'
     print('GTK · Research and workspace tools',flush=True)
     # Connected conversations should answer in context and keep sources accessible.
     agent.clear()
