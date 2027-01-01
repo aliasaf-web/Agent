@@ -108,8 +108,10 @@ Choose **Tools and approvals → Approval level**. This setting applies across c
 | Level | What Agent can do automatically |
 | --- | --- |
 | Ask always | Send files and images you explicitly attach. Each tool request needs approval. |
-| Balanced (default) | Also search the web, check news, read public pages, inspect ordinary workspace and attached files, check system and package details, and create new workspace files and folders. |
-| Autonomous | Also edit ordinary workspace files and run a limited set of routine commands such as `pwd`, `uname -m`, `nproc` and `free -h`. |
+| Balanced (default) | Also search the web, check news, read public pages, inspect ordinary workspace and attached files, check system and package details, create new workspace files and folders, and copy a file to a new name. |
+| Autonomous | Also edit ordinary workspace files, move files, and run a limited set of routine commands such as `pwd`, `uname -m`, `nproc` and `free -h`. |
+
+Moving, copying and recycling are reviewed before they touch anything, and the dialog shows the same paths that will be used. Recycling always needs approval, because it removes an item from where it was.
 
 Approval dialogs explain why Agent is asking. Automatic model listings omit hidden and potentially sensitive names. Shell directory listings require review. Installations, destructive commands, scripts, other unrestricted commands and sharing a previous private result still require review. Mixing local files and public web requests in a single task can also require review. Agent checks for sensitive names and common credential patterns. These checks can miss private information, especially in images. Check the selected workspace and attachments before sending.
 
@@ -130,6 +132,18 @@ Agent can offer tools from [Model Context Protocol](https://modelcontextprotocol
 Each entry needs `command`, a list of arguments run without a shell. Add `"enabled": false` to keep a server configured but off; the default is on. Set `AGENT_MCP_CONFIG=/dev/null` to ignore the file for one session. Servers start on first use, are stopped when Agent exits, and a server that fails to start is skipped without breaking anything else.
 
 Their tools appear to the model as `mcp__server__tool` with the server's own input schema. Arguments are checked against that schema before anything runs. **Every external tool needs your approval in every mode**, because Agent cannot know what the server does: the dialog names the server, the tool and its arguments, and warns that the code is not part of Agent. Output is capped at 100,000 characters and each call has a 20 second limit. A server runs as you; treat it like any other program you install.
+
+## Files, logs and services
+
+Three families of tools let Agent work on the machine itself. None of them assumes a distribution: each checks what exists first and says so when something is missing.
+
+**Files.** `move` renames or moves one item, `copy` duplicates it, and `trash` sends it to the desktop wastebasket. All three are relative to the workspace, and the review dialog shows the exact source and destination with size and date, so the paths in the dialog are the paths used. Nothing is ever overwritten: a move onto an existing name is refused, and a second recycle of the same name gets `Report.pdf.2`. Hidden and potentially sensitive names are refused outright, as are links, special files and anything outside the workspace. Copies stop at 2,000 items or 512 MiB and tell you to use the terminal instead. A move or recycle that would cross to another drive is refused rather than half-done.
+
+**Recycling is reversible.** Agent follows the freedesktop trash specification: the item goes to `$XDG_DATA_HOME/Trash` (normally `~/.local/share/Trash`) and a `.trashinfo` record keeps its original path and the date, so your file manager can restore it. It is not shredded, and it does not silently disappear.
+
+**Logs.** `logs` reads the system journal when this computer has one, otherwise `/var/log/syslog`, `/var/log/messages`, `/var/log/daemon.log` or `/var/log/kern.log`, whichever is readable. It returns the last 200 entries, filtered by plain words you or the model supply — never a pattern. Reading the log always needs approval, because logs can contain device names, addresses and user names.
+
+**Services.** Only where the probed init really is systemd. `service_status` runs `systemctl status` without elevation and reports what it says. `service_action` offers `start`, `stop` and `restart`, runs through the desktop authentication dialog, and then checks the state again before claiming success. A cancelled or refused authorisation is reported as cancelled, never as a change. Turning off **Allow terminal, install and service requests** removes the service change tool as well.
 
 ## System facts and capabilities
 

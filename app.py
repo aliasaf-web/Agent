@@ -24,6 +24,8 @@ import conversation
 import actions
 import packages
 import facts
+import logs
+import services
 import software
 import mcp
 import storage
@@ -393,6 +395,13 @@ class Agent(Adw.Application):
         system = Adw.PreferencesGroup(title='This system',
             description='Probed on this computer when this window opens. Nothing here is assumed.')
         system.add(Adw.ActionRow(title='Detected',subtitle=facts.summary()))
+        system.add(Adw.ActionRow(title='System services',
+            subtitle=('systemd detected. Agent can check one, and change one only with your approval.'
+                      if services.available() else
+                      'No systemd detected, so the service tools are not offered.')))
+        system.add(Adw.ActionRow(title='System log',
+            subtitle=('Readable: '+logs.source() if logs.available() else
+                      'No readable system log was found, so the log tool is not offered.')))
         if not software.available():
             system.add(Adw.ActionRow(title='Install requests unavailable',
                 subtitle='Agent supports APT only and found '+(software.label() or 'no package manager')+
@@ -402,7 +411,7 @@ class Agent(Adw.Application):
         for key,title,detail in [
             ('local','Other personal folders','Allow local listings outside the workspace in Balanced and Autonomous. Results stay on this computer.'),
             ('web','Quick web results','Show direct search results and headlines for explicit requests without involving your model.'),
-            ('shell','Allow terminal and install requests','Turn off to block both. Commands can work outside your folder.')]:
+            ('shell','Allow terminal, install and service requests','Turn off to block all three. Commands can work outside your folder.')]:
             toggle = Adw.SwitchRow(title=title,subtitle=detail,active=self.policy[key])
             toggle.connect('notify::active',lambda w,_,k=key:self.policy.update({k:w.get_active()}))
             group.add(toggle)
@@ -542,15 +551,18 @@ class Agent(Adw.Application):
                      attached='Checking attached item…',
                      page='Reading web page…',edit='Updating and verifying the file…',system_info='Checking system details…',
                      package_status='Checking package status…',package_search='Checking local software options…',
-                     shell='Running command…',news='Fetching headlines…',search='Searching the web…')
+                     shell='Running command…',news='Fetching headlines…',search='Searching the web…',
+                     move='Moving and verifying…',copy='Copying and verifying…',
+                     trash='Recycling and verifying…',logs='Reading the system log…',
+                     service_status='Checking the service…',service_action='Changing the service…')
         self.status.set_label(self.step+names.get(action,'Working…'))
 
     def review(self,task,decision,job,base,root,direct):
         if self.job is not job:
             return
         action = task['action']
-        if action in ('shell','install') and not self.policy['shell']:
-            self.add('Terminal disabled','Enable terminal and install requests in Tools and approvals.')
+        if action in ('shell','install','service_action') and not self.policy['shell']:
+            self.add('Terminal disabled','Enable terminal, install and service requests in Tools and approvals.')
             decision.append(False)
             return
         notice = 'No data goes to the model.' if direct else 'Results go to '+str(urlsplit(base).hostname)+'.'
@@ -578,6 +590,17 @@ class Agent(Adw.Application):
             notice = 'DuckDuckGo receives the query. Bing is the fallback. '+notice
         elif action == 'news':
             notice = ('Google News receives this topic. ' if task['query'] else 'Fetch headlines from BBC News with Google News as fallback. ')+notice
+        elif action=='trash':
+            notice = 'The item moves to the wastebasket, where you can restore it. '+notice
+        elif action=='move':
+            notice = 'The item moves to a new place. Nothing is overwritten. '+notice
+        elif action=='copy':
+            notice = 'A second copy is written. The original stays where it is. '+notice
+        elif action=='logs':
+            notice = ('The system log can contain device names, addresses and user names. '+notice)
+        elif action=='service_action':
+            notice = ('This changes this computer now. Your desktop may ask you to authenticate. '
+                      'The change is local and verified afterwards.')
         elif action.startswith(mcp.PREFIX):
             notice = ('This runs a tool from an external server. It is not part of Agent and it can do'
                       ' anything you can. ')+notice
@@ -587,12 +610,20 @@ class Agent(Adw.Application):
                      latest='Check for updates',context='Share previous result',
                      page='Read this web page',edit='Apply this file change',system_info='Check system details',
                      package_status='Check package and updates',package_search='Check local software',attached='Inspect attached item',
-                     news='Get headlines',search='Search the web',sensitive='Share sensitive text')
+                     news='Get headlines',search='Search the web',sensitive='Share sensitive text',
+                     move='Move this item',copy='Copy this item',trash='Recycle this item',
+                     logs='Read the system log',service_status='Check this service',
+                     service_action='Change this service')
         reason = task.get('reason','')
         heading = names[action] if action in names else mcp.describe(action)
         dialog = Adw.AlertDialog.new(heading+'?',(reason+'\n\n' if reason else '')+notice)
-        if action in ('context','install','attached','sensitive'):
+        if action in ('context','install','attached','sensitive','move','copy','trash','service_action'):
             preview = task['preview']
+        elif action=='service_status':
+            preview = task['name']
+        elif action=='logs':
+            preview = ('The latest system log entries'+
+                       (f' matching “{task.get("query","")}”' if task.get('query') else ''))
         elif action=='system_info':
             preview = 'Operating system name, version and CPU architecture'
         elif action=='edit':
@@ -623,7 +654,7 @@ class Agent(Adw.Application):
         dialog.add_response('allow','Install' if action=='install' else 'Allow once')
         dialog.set_close_response('cancel')
         dialog.set_default_response('cancel')
-        if action in ('shell','create','edit','mkdir','install'):
+        if action in ('shell','create','edit','mkdir','install','trash','service_action'):
             dialog.set_response_appearance('allow',Adw.ResponseAppearance.DESTRUCTIVE)
         def answered(widget,response):
             if self.job is not job or job.is_set() or decision:

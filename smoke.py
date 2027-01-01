@@ -85,6 +85,27 @@ with tempfile.TemporaryDirectory() as tmp:
     agent.add('Agent','Use **GNOME Software** to install Chromium.')
     reply = agent.log.get_last_child()
     assert reply.get_first_child().get_next_sibling().get_text()=='Use GNOME Software to install Chromium.'
+    print('GTK · Moving and recycling files',flush=True)
+    (Path(tmp)/'smoke-file.txt').write_text('smoke')
+    answers = iter([call('move',path='smoke-file.txt',to='moved.txt'),'Moved'])
+    app.engine.chat = lambda *_: next(answers)
+    agent.entry.set_text('Move smoke-file.txt to moved.txt')
+    agent.send()
+    reviewed = False
+    while agent.job:
+        context.iteration(True)
+        dialog = agent.win.get_visible_dialog()
+        if dialog and not reviewed:
+            assert dialog.get_heading()=='Move this item?'
+            preview = dialog.get_extra_child().get_child()
+            if isinstance(preview,app.Gtk.Viewport):
+                preview = preview.get_child()
+            assert 'smoke-file.txt' in preview.get_text() and 'moved.txt' in preview.get_text()
+            dialog.emit('response','allow')
+            dialog.force_close()
+            reviewed = True
+    assert reviewed and (Path(tmp)/'moved.txt').exists() and not (Path(tmp)/'smoke-file.txt').exists()
+    assert [title for title,_ in agent.transcript][-2:]==['Move','Agent']
     agent.entry.set_text('tell me how to install chromium')
     with patch.object(app.pv,'chat',return_value='sudo apt install chromium') as advice:
         agent.send()

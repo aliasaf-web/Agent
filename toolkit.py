@@ -31,6 +31,18 @@ SPECS = {
                        {'package':'Exact repository package name'}),
     'shell': ('Run a user-requested unprivileged terminal command. Never elevate or install software.',
               {'command':'Command to review'}),
+    'move': ('Move or rename one file or folder in the workspace.',
+             {'path':'Current relative path','to':'New relative path'}),
+    'copy': ('Copy one file or folder in the workspace. The original stays where it is.',
+             {'path':'Relative path to copy','to':'New relative path'}),
+    'trash': ('Recycle one file or folder into the desktop wastebasket, where the user can restore it.',
+              {'path':'Relative path to recycle'}),
+    'logs': ('Read the local system log to diagnose a fault. Leave the filter empty for the latest entries.',
+             {'query':'Words to look for, or empty'}),
+    'service_status': ('Check one system service: whether it is running and what it reports.',
+                       {'name':'Service name such as NetworkManager'}),
+    'service_action': ('Ask to start, stop or restart one system service. Only the user can approve the change.',
+                       {'name':'Service name such as NetworkManager','change':'start, stop or restart'}),
     'previous_result': ('Get the preceding private result when needed for the current follow-up. Requires consent.', {}),
 }
 FIELDS = {name:set(fields) for name,(_,fields) in SPECS.items()}
@@ -110,7 +122,7 @@ def validate(task):
     if set(task) != FIELDS[name] | {'action'}:
         raise ToolError('Unsupported action or arguments')
     if any(not task[k].strip() for k in FIELDS[name] if k not in ('content','new')
-           and not (name=='news' and k=='query')):
+           and not (name in ('news','logs') and k=='query')):
         raise ToolError('A required argument is empty.')
     return task
 

@@ -12,6 +12,10 @@
 - Accept compatible providers that answer with plain text instead of a block list.
 - Start even when the version file is missing.
 - Offer tools from external Model Context Protocol servers, each reviewed before it runs.
+- Move, copy and recycle files with the exact change shown before anything happens.
+- Recycle through the desktop wastebasket so a removal can be undone.
+- Read the local system log from the journal or a text log, whichever this machine has.
+- Check a service, and change one through the desktop authentication dialog.
 
 ## 1.2.1 · 1 January 2027
 

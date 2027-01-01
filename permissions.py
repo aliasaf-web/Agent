@@ -18,9 +18,13 @@ RISK = {
     'list':'read', 'find':'read', 'info':'read', 'read':'read', 'attached':'read',
     'system_info':'read', 'package_search':'read', 'package_status':'read',
     'previous_result':'read', 'context':'read', 'sensitive':'read',
-    'mkdir':'write', 'create':'write', 'edit':'write',
+    'mkdir':'write', 'create':'write', 'edit':'write', 'move':'write', 'copy':'write',
+    'trash':'privileged', 'logs':'privileged', 'service_action':'privileged',
+    'service_status':'read',
     'shell':'privileged', 'propose_install':'privileged', 'install':'privileged',
 }
+# Changing files that already exist is a different act from adding new ones.
+FILE_OPS = ('move','copy','trash')
 ADVICE_REASON = 'This request asked for advice, so a change needs review first.'
 PRIVATE_NAME = re.compile(
     r'(?:^|[._ -])(?:passw(?:or)?ds?|secrets?|credentials?|api[ _-]?keys?|private[ _-]?keys?|'
@@ -115,7 +119,8 @@ class Policy:
             return ''
         if action in ('read','list','find','info','attached','context','shell','package_search'):
             self.private = True
-        if action in ('installed','latest','package_status','package_search','system_info'):
+        if action in ('installed','latest','package_status','package_search','system_info',
+                      'service_status'):
             return ''
         if action=='install':
             return 'Installing software changes your system.'
@@ -133,6 +138,24 @@ class Policy:
             return path_reason(root)
         if action=='attached':
             return path_reason(Path(task['preview']))
+        if action in FILE_OPS:
+            if root!=self.workspace:
+                return 'This folder is outside the selected workspace.'
+            for key in ('path','to'):
+                value = task.get(key)
+                if not value:
+                    continue
+                path = root/value
+                if not path.is_relative_to(root):
+                    return 'This location is outside the selected workspace.'
+                reason = path_reason(path)
+                if reason:
+                    return reason
+            if action=='trash':
+                return 'Recycling an item removes it from where it is now.'
+            if action=='move' and self.mode!='autonomous':
+                return 'Balanced mode asks before moving your files.'
+            return ''
         if risk(action) not in ('read','write'):
             return 'This operation always needs review.'
         if action=='edit':
