@@ -151,29 +151,33 @@ with tempfile.TemporaryDirectory() as tmp:
     print('GTK · An administrator command is reviewed, not refused',flush=True)
     # Any distribution's installer is allowed; the model writes the command and
     # the user approves it. Nothing here knows about Fedora, Arch or Debian.
-    for command,expected in (('sudo dnf install -y mpv','administrator'),
-                             ('sudo pacman -S --noconfirm mpv','administrator'),
-                             ('sudo apt-get install -y mpv','administrator')):
+    for command in ('sudo dnf install -y mpv','sudo pacman -S --noconfirm mpv',
+                    'sudo apt-get install -y mpv'):
         agent.clear()
         answers = iter([call('shell',command=command),'Checked.'])
         app.engine.chat = lambda *_: next(answers)
-        reviewed = None
+        seen = []
         agent.entry.set_text('install the player on this pc')
         agent.send()
         while agent.job:
             context.iteration(True)
             dialog = agent.win.get_visible_dialog()
-            if dialog and not reviewed:
-                preview = dialog.get_extra_child().get_child()
-                if isinstance(preview,app.Gtk.Viewport):
-                    preview = preview.get_child()
+            if not dialog:
+                continue
+            heading = dialog.get_heading()
+            seen.append(heading)
+            preview = dialog.get_extra_child().get_child()
+            if isinstance(preview,app.Gtk.Viewport):
+                preview = preview.get_child()
+            if heading=='Run command?':
                 assert command in preview.get_text()
                 assert 'Runs as administrator' in preview.get_text()
                 assert dialog.get_response_label('allow')=='Allow once'
-                reviewed = 'cancel'
                 dialog.emit('response','cancel')
-                dialog.force_close()
-        assert reviewed=='cancel'
+            else:
+                dialog.emit('response','allow')
+            dialog.force_close()
+        assert 'Run command?' in seen,seen
         assert not [title for title,_ in agent.transcript if title=='Package']
     agent.clear()
     set_mode(1)

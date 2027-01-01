@@ -30,7 +30,15 @@ jobs:
           apt-get install -y ./packages/aliasaf-agent_1.2.0_all.deb
           apt-get install -y ./*.deb
           test "$(aliasaf-agent --version)" = "Agent $(cat VERSION)"
-          GTK_A11Y=none GSK_RENDERER=cairo timeout 60s xvfb-run -a dbus-run-session -- python3 smoke.py
+          # Report the tail of a failure as an annotation: the job log is not
+          # always readable from every client.
+          if ! GTK_A11Y=none GSK_RENDERER=cairo timeout 60s xvfb-run -a dbus-run-session -- python3 smoke.py > /tmp/smoke.log 2>&1; then
+            tail -n 30 /tmp/smoke.log
+            detail=$(tail -n 15 /tmp/smoke.log | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=smoke.py::$detail"
+            exit 1
+          fi
+          tail -n 5 /tmp/smoke.log
       - name: Verify the reviewed shell is confined when this runner allows it
         run: timeout 60s python3 check_sandbox.py
       - name: Check the public installation page on release branches
