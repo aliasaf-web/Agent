@@ -16,6 +16,7 @@ import research
 import facts
 import software
 import sandbox
+import mcp
 import planning
 from planning import intent
 import os
@@ -239,6 +240,8 @@ def failure(exc,root):
 
 def perform(task, root, stop,automatic=False):
     action = task['action']
+    if action.startswith(mcp.PREFIX):
+        return mcp.call(action,{k:v for k,v in task.items() if k!='action'},stop)
     if action=='page':
         return webpage.read(task['url'],stop)
     if action=='system_info':
@@ -308,11 +311,18 @@ def result_failed(action, result):
 
 def available(context=False,shell=True,folders=False,request='',attachments=False):
     """Every capability this machine has, minus the switches the user turned off."""
-    names = [name for name in FIELDS if (context or name!='previous_result')
+    names = [name for name in toolkit.names() if (context or name!='previous_result')
              and (shell or name!='shell') and (folders or name!='attached')]
     if not software.available():
         names = [name for name in names if name not in packages.TOOLS]
     return planning.tools(names,request,shell and not attachments)
+
+
+def title(action):
+    """A readable heading for a tool result, including external ones."""
+    if action.startswith(mcp.PREFIX):
+        return mcp.describe(action)
+    return action.replace('_',' ').title()
 
 
 def advice(request):
@@ -635,7 +645,7 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
             else:
                 failed.add(signature)
                 if not opening or action=='page':
-                    unresolved[target] = f'{action.title()} failed. '+result.removeprefix('Action failed: ')[:500]
+                    unresolved[target] = f'{title(action)} failed. '+result.removeprefix('Action failed: ')[:500]
             results.append(dict(action=action,success=ok,output=result))
             if action=='propose_install' or (opening and action!='page'):
                 # Preflight data is for this request only. A failed proposal can be corrected.
@@ -643,7 +653,7 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
             if action=='attached' and ok:
                 show('Attachment','Checked '+str(Path(folder.name)/relative))
             elif action!='previous_result' and (ok or action not in ('page','news','search')):
-                show(action.replace('_',' ').title(),result)
+                show(title(action),result)
         else:
             if opening:
                 opening = False

@@ -119,6 +119,18 @@ For use without a model, the optional shortcuts remain available. Use `/list`, `
 
 Chats save automatically as plain text JSON with user-only permissions in `~/.local/share/aliasaf-agent/chats/` by default. They include the workspace path, messages and displayed tool output, which can contain private information. Empty chats and unsent drafts are excluded. If saving fails, Agent keeps the changes in memory and offers a retry. Reopening a chat restores its saved workspace and keeps your approval level. If the folder is unavailable, choose another beside the model before sending.
 
+## External tools (MCP)
+
+Agent can offer tools from [Model Context Protocol](https://modelcontextprotocol.io) servers without shipping their code. Create `~/.config/aliasaf-agent/mcp.json` (or point `AGENT_MCP_CONFIG` at a file):
+
+```json
+{"servers": {"files": {"command": ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/home/you/Documents"]}}}
+```
+
+Each entry needs `command`, a list of arguments run without a shell. Add `"enabled": false` to keep a server configured but off; the default is on. Set `AGENT_MCP_CONFIG=/dev/null` to ignore the file for one session. Servers start on first use, are stopped when Agent exits, and a server that fails to start is skipped without breaking anything else.
+
+Their tools appear to the model as `mcp__server__tool` with the server's own input schema. Arguments are checked against that schema before anything runs. **Every external tool needs your approval in every mode**, because Agent cannot know what the server does: the dialog names the server, the tool and its arguments, and warns that the code is not part of Agent. Output is capped at 100,000 characters and each call has a 20 second limit. A server runs as you; treat it like any other program you install.
+
 ## System facts and capabilities
 
 Agent reads the running machine when a request needs it and never from a stored assumption. `system_info` returns the distribution name and family, the package managers actually present, the processor architecture, the session and desktop, the elevation tool and whether the app runs in a container. Anything it cannot read is reported as unknown instead of being guessed.

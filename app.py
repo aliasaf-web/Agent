@@ -25,6 +25,7 @@ import actions
 import packages
 import facts
 import software
+import mcp
 import storage
 import providers as pv
 import provider_ui
@@ -577,6 +578,9 @@ class Agent(Adw.Application):
             notice = 'DuckDuckGo receives the query. Bing is the fallback. '+notice
         elif action == 'news':
             notice = ('Google News receives this topic. ' if task['query'] else 'Fetch headlines from BBC News with Google News as fallback. ')+notice
+        elif action.startswith(mcp.PREFIX):
+            notice = ('This runs a tool from an external server. It is not part of Agent and it can do'
+                      ' anything you can. ')+notice
         names = dict(list='List folder',read='Read file',find='Find files',info='Show details',
                      mkdir='Create folder',create='Create file',shell='Run command',
                      install='Install '+task.get('package',''),installed='Check installation',
@@ -585,7 +589,8 @@ class Agent(Adw.Application):
                      package_status='Check package and updates',package_search='Check local software',attached='Inspect attached item',
                      news='Get headlines',search='Search the web',sensitive='Share sensitive text')
         reason = task.get('reason','')
-        dialog = Adw.AlertDialog.new(names[action]+'?',(reason+'\n\n' if reason else '')+notice)
+        heading = names[action] if action in names else mcp.describe(action)
+        dialog = Adw.AlertDialog.new(heading+'?',(reason+'\n\n' if reason else '')+notice)
         if action in ('context','install','attached','sensitive'):
             preview = task['preview']
         elif action=='system_info':
@@ -602,6 +607,8 @@ class Agent(Adw.Application):
             preview = task['query'] or 'Top headlines'
         elif action=='shell':
             preview = str(root)+'\n\n'+json.dumps(task['command'],ensure_ascii=True)
+        elif action.startswith(mcp.PREFIX):
+            preview = mcp.task_preview(task)
         else:
             preview = str((root/task['path']).resolve())
             if action=='find':

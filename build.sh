@@ -18,7 +18,7 @@ Homepage: https://github.com/aliasaf-web/agent
 Description: General-purpose AI assistant
  Chat with a configured model and review its proposed actions.
 CONTROL
-for file in VERSION runtime.py facts.py software.py sandbox.py planning.py permissions.py attachments.py attachment_ui.py research.py webpage.py toolkit.py edits.py conversation.py app.py engine.py actions.py packages.py storage.py interface.py presentation.py providers.py provider_ui.py; do
+for file in VERSION runtime.py facts.py software.py sandbox.py mcp.py planning.py permissions.py attachments.py attachment_ui.py research.py webpage.py toolkit.py edits.py conversation.py app.py engine.py actions.py packages.py storage.py interface.py presentation.py providers.py provider_ui.py; do
   install -Dm644 "$file" "$stage/usr/share/aliasaf-agent/$file"
 done
 printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 -E -s -B /usr/share/aliasaf-agent/app.py "$@"' > "$stage/usr/bin/aliasaf-agent"

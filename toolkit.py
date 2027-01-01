@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 import json
 
+import mcp
+
 # No credentials, absolute workspace paths or conversation data in tool schemas.
 SPECS = {
     'search': ('Find evidence by subject. Prefer a supplied URL over general search.',
@@ -34,24 +36,55 @@ SPECS = {
 FIELDS = {name:set(fields) for name,(_,fields) in SPECS.items()}
 
 
-def definitions(names,anthropic=False):
-    tools = []
-    for name in names:
+def external():
+    """Tools from configured MCP servers. A broken config must never break Agent."""
+    try:
+        return mcp.specs()
+    except (OSError,ValueError,RuntimeError):
+        return {}
+
+
+def names():
+    return list(SPECS)+[name for name in external() if name not in SPECS]
+
+
+def schema(name):
+    """The advertised input schema. Built-ins are flat strings; external tools keep theirs."""
+    if name in SPECS:
         description,fields = SPECS[name]
-        schema = dict(type='object',additionalProperties=False,required=list(fields),
-                      properties={k:dict(type='string',description=v) for k,v in fields.items()})
+        return description,dict(type='object',additionalProperties=False,required=list(fields),
+                                properties={k:dict(type='string',description=v) for k,v in fields.items()})
+    found = external().get(name)
+    if found is None:
+        raise KeyError(name)
+    description,advertised = found
+    if not isinstance(advertised,dict) or not advertised:
+        advertised = dict(type='object',properties={})
+    advertised = dict(advertised)
+    advertised.setdefault('type','object')
+    return description,advertised
+
+
+def definitions(offered,anthropic=False):
+    tools = []
+    for name in offered:
+        description,input_schema = schema(name)
         if anthropic:
-            tools.append(dict(name=name,description=description,input_schema=schema))
+            tools.append(dict(name=name,description=description,input_schema=input_schema))
         else:
-            tools.append(dict(type='function',function=dict(name=name,description=description,parameters=schema)))
+            tools.append(dict(type='function',function=dict(name=name,description=description,
+                                                            parameters=input_schema)))
     return tools
 
 
-def text_protocol(names):
+def text_protocol(offered):
     lines = ['Return normal text to answer. For a tool, return ONLY one JSON object in one of these formats.']
-    for name in names:
-        description,fields = SPECS[name]
-        lines.append(json.dumps(dict(action=name,**fields))+' '+description)
+    for name in offered:
+        description,input_schema = schema(name)
+        properties = input_schema.get('properties') if isinstance(input_schema.get('properties'),dict) else {}
+        example = {key:(value.get('type','string') if isinstance(value,dict) else 'string')
+                   for key,value in properties.items()}
+        lines.append(json.dumps(dict(action=name,**example))+' '+description)
     return '\n'.join(lines)
 
 
@@ -60,10 +93,21 @@ class ToolError(ValueError):
 
 
 def validate(task):
-    if not isinstance(task,dict) or not all(isinstance(v,str) and '\x00' not in v for v in task.values()):
+    if not isinstance(task,dict):
         raise ToolError('Invalid action arguments')
     name = task.get('action')
-    if name not in FIELDS or set(task) != FIELDS[name] | {'action'}:
+    if not isinstance(name,str):
+        raise ToolError('Invalid action arguments')
+    if name not in FIELDS:
+        if not name.startswith(mcp.PREFIX):
+            raise ToolError('Unsupported action or arguments')
+        try:
+            return mcp.validate(name,{k:v for k,v in task.items() if k!='action'})
+        except (ValueError,KeyError) as exc:
+            raise ToolError(str(exc)) from None
+    if not all(isinstance(v,str) and '\x00' not in v for v in task.values()):
+        raise ToolError('Invalid action arguments')
+    if set(task) != FIELDS[name] | {'action'}:
         raise ToolError('Unsupported action or arguments')
     if any(not task[k].strip() for k in FIELDS[name] if k not in ('content','new')
            and not (name=='news' and k=='query')):

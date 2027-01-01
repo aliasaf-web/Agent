@@ -47,6 +47,8 @@ def remember(history,answer,receipts,interrupted=False):
             evidence.append(dict(action=name,sources=sources))
         elif name=='page':
             evidence.append(dict(action=name,url=task['url'][:600]))
+        elif name.startswith('mcp__'):
+            evidence.append(dict(action=name,result=result[:200]))
         elif name in ('package_status','system_info'):
             evidence.append(dict(action=name,result=result[:400]))
         elif 'path' in task:

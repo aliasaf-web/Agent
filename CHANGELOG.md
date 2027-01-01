@@ -11,6 +11,7 @@
 - Stop a page read on Stop and after a wall-clock deadline.
 - Accept compatible providers that answer with plain text instead of a block list.
 - Start even when the version file is missing.
+- Offer tools from external Model Context Protocol servers, each reviewed before it runs.
 
 ## 1.2.1 · 1 January 2027
 
