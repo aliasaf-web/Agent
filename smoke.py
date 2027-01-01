@@ -273,7 +273,7 @@ with tempfile.TemporaryDirectory() as tmp:
              patch.object(sandbox,'readonly',return_value=confine), \
              patch.object(app.engine,'chat',
                           side_effect=iter([call('shell',command='abc-tool --list',
-                                                 write='false'),'Checked.'])), \
+                                                 write='false'),'Checked.'])) as chat, \
              patch.object(app.engine,'shell',return_value='Exit 0\ninstalled') as run:
             agent.entry.set_text('check which programs are installed')
             agent.send()
@@ -288,7 +288,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 dialog.force_close()
         assert ('Run command?' in seen) is ask,(mode,confine,seen)
         assert run.call_args.kwargs['write'] is False,run.call_args
-        assert 'installed' in agent.transcript[-1][1]
+        # The result came back to the model, so it can report what happened.
+        assert 'installed' in str(chat.call_args_list[-1])
     # A real change is what asks, and the dialog says so.
     for mode,ask in ((1,True),(2,False)):
         set_mode(mode)
