@@ -6,6 +6,8 @@ from unittest.mock import patch
 sys.path.insert(0,'/usr/share/aliasaf-agent')
 import app
 import toolkit
+from gi.repository import Gio
+from test_attachments import png, pdf
 
 with tempfile.TemporaryDirectory() as tmp:
     app.storage.DATA = Path(tmp)
@@ -23,6 +25,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert agent.controls.get_child().get_label()=='Tools and approvals'
     assert agent.settings.get_child().get_label()=='Provider Settings'
     assert isinstance(agent.entry.editor, app.Gtk.TextView)
+    assert agent.title_label.get_label()=='New chat'
+    assert agent.folder.get_parent() is agent.entry.picker.get_parent()
+    assert agent.entry.tray.button.get_parent() is agent.folder.get_parent()
     agent.entry.set_text('one\ntwo\nthree\nfour')
     assert agent.entry.viewport.get_min_content_height() > 42
     assert agent.entry.get_text().count('\n') == 3
@@ -39,7 +44,7 @@ with tempfile.TemporaryDirectory() as tmp:
     editor = app.provider_ui.Editor(agent)
     assert editor.dialog.get_title()=='Provider Settings'
     editor.dialog.force_close()
-    agent.root = Path(tmp)
+    agent.set_workspace(Path(tmp))
     def call(name,**args):
         return toolkit.decode(dict(content=None,tool_calls=[
             dict(id='call1',type='function',function=dict(name=name,arguments=args))]))
@@ -48,6 +53,7 @@ with tempfile.TemporaryDirectory() as tmp:
     agent.entry.set_text('Show files')
     agent.send()
     first = agent.active_chat
+    assert agent.title_label.get_label()=='Show files'
     assert first.exists() and agent.recent_rows[first].has_css_class('current-chat')
     assert app.storage.Chats().records[first]['log']==[['You','Show files']]
     context = app.GLib.MainContext.default()
@@ -210,6 +216,7 @@ with tempfile.TemporaryDirectory() as tmp:
     dialog.emit('response','rename')
     dialog.force_close()
     assert row.title.get_label()=='My research'
+    assert agent.title_label.get_label()=='My research'
     agent.search.set_text('my research')
     agent.filter_recents()
     assert row.get_visible()
@@ -225,6 +232,87 @@ with tempfile.TemporaryDirectory() as tmp:
         assert second.exists()==(response=='cancel')
     assert agent.active_chat is None and not agent.transcript
     assert second not in agent.recent_rows and first.exists() and other.exists()
+    agent.restore_chat(first)
+    agent.title_button.emit('clicked')
+    dialog = agent.win.get_visible_dialog()
+    assert dialog.get_heading()=='Rename chat'
+    dialog.get_extra_child().set_text('Working notes')
+    dialog.emit('response','rename')
+    dialog.force_close()
+    assert agent.title_label.get_label()=='Working notes'
+    assert agent.recent_rows[first].title.get_label()=='Working notes'
+    snapshot = agent.transcript.copy()
+    agent.set_workspace(downloads)
+    assert agent.transcript==snapshot and agent.active_chat==first
+    assert agent.entry.folder_name.get_label()=='Downloads'
+    agent.restore_chat(other)
+    assert agent.root==Path(tmp)
+    agent.restore_chat(first)
+    assert agent.root==downloads and agent.title_label.get_label()=='Working notes'
+    agent.clear()
+    assert agent.root==downloads and agent.title_label.get_label()=='New chat'
+    tray = agent.entry.tray
+    assert not tray.preview.get_visible()
+    page = Path(tmp)/'example.pdf'
+    page.write_bytes(pdf())
+    docs = Path(tmp)/'docs'
+    docs.mkdir()
+    (docs/'file.md').write_text('Private report')
+    dropped = app.Gdk.FileList.new_from_list([Gio.File.new_for_path(str(p)) for p in (page,docs)])
+    assert tray.drop(None,dropped,0,0)
+    while tray.pending:
+        context.iteration(True)
+    assert tray.preview.get_visible() and len(tray.items)==2 and agent.entry.button.get_sensitive()
+    assert agent.root==downloads
+    tray.row.get_first_child().get_last_child().emit('clicked')
+    assert [i.name for i in tray.items]==['docs']
+    tray.files([Gio.File.new_for_path(str(page))])
+    while tray.pending:
+        context.iteration(True)
+    clipboard = agent.win.get_clipboard()
+    clipboard.set('plain text')
+    assert not tray.paste()
+    texture = app.Gdk.Texture.new_from_bytes(app.GLib.Bytes.new(png()))
+    clipboard.set_content(app.Gdk.ContentProvider.new_for_value(texture))
+    assert agent.entry.key_press(None,app.Gdk.KEY_v,0,app.Gdk.ModifierType.CONTROL_MASK,agent.send)
+    while len(tray.items)<3:
+        context.iteration(True)
+    assert tray.items[-1].preview
+    agent.entry.set_text('Compare all three')
+    agent.send()
+    dialog = agent.win.get_visible_dialog()
+    assert dialog.get_heading()=='Share attachments?' and dialog.get_default_response()=='cancel'
+    dialog.emit('response','cancel')
+    dialog.force_close()
+    assert agent.entry.get_text()=='Compare all three' and len(tray.items)==3
+    assert not agent.active_chat and not agent.job
+    with patch.object(app.pv,'chat',side_effect=[call('attached',folder_id='1',relative='file.md'),'Done.']) as chat:
+        agent.send()
+        dialog = agent.win.get_visible_dialog()
+        dialog.emit('response','allow')
+        dialog.force_close()
+        checked = False
+        while agent.job:
+            context.iteration(True)
+            current = agent.win.get_visible_dialog()
+            if current and current is not dialog and not checked:
+                assert current.get_heading()=='Inspect attached item?'
+                checked = True
+                current.emit('response','allow')
+                current.force_close()
+        assert checked and chat.call_count==2,agent.transcript
+        parts = chat.call_args_list[0].args[3][1]['content']
+        assert 'Test document' in parts[0]['text'] and 'Private report' not in parts[0]['text']
+        assert parts[1]['image_url']['url'].startswith('data:image/png;base64,')
+        assert 'Private report' in str(chat.call_args.args[3][-1])
+    assert not tray.items and not tray.preview.get_visible()
+    saved = agent.active_chat.read_text()
+    assert 'example.pdf' in saved and 'Private report' not in saved and 'Test document' not in saved
+    assert 'base64' not in saved and agent.root==downloads
+    assert agent.transcript[-1]==['Agent','Done.']
+    tray.drop(None,dropped,0,0)
+    agent.clear()
+    assert not tray.items and not tray.pending
     agent.controls.emit('clicked')
     dialog = agent.win.get_visible_dialog()
     assert dialog.get_title()=='Tools and approvals'

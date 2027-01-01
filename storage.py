@@ -117,13 +117,15 @@ class Chats:
     def recent(self):
         return sorted(self.records,key=lambda p:self.records[p]['updated_ns'],reverse=True)
 
-    def update(self,path,log,history,provider):
+    def update(self,path,log,history,provider,workspace=None):
         if not log:
             return None
         if path is None:
             path = DATA/'chats'/(uuid4().hex+'.json')
             self.records[path] = {}
         data = self.records[path]
+        if workspace is not None:
+            data['workspace'] = str(workspace)
         data.update(log=list(log),history=list(history),provider=provider,updated_ns=time.time_ns())
         self.pending.add(path)
         return path

@@ -11,6 +11,7 @@ gi.require_version('Adw','1')
 from gi.repository import Adw, Gtk, GLib, Pango
 from urllib.parse import urlsplit
 import engine
+import attachments
 import conversation
 import actions
 import packages
@@ -31,6 +32,7 @@ class Agent(Adw.Application):
             return
         self.history = []
         self.job = None
+        self.preparing = False
         self.installing = False
         try:
             saved = json.loads(CONFIG.read_text())
@@ -44,6 +46,7 @@ class Agent(Adw.Application):
         self.root = Path.home().resolve()
         if isinstance(saved.get('folder'),str) and Path(saved['folder']).is_absolute() and Path(saved['folder']).is_dir():
             self.root = Path(saved['folder']).resolve()
+        self.default_root = self.root
         self.places = {}
         for name in actions.PLACES:
             key = 'DIRECTORY_'+('DOWNLOAD' if name=='Downloads' else name.upper())
@@ -78,11 +81,11 @@ class Agent(Adw.Application):
         keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         keys.connect('key-pressed',self.chat_shortcut)
         self.win.add_controller(keys)
-        self.folder = Gtk.Button(css_classes=['flat'])
-        self.folder.set_child(Adw.ButtonContent(icon_name='folder-open-symbolic',can_shrink=True))
-        self.folder.connect('clicked',self.choose)
-        self.folder_title()
-        bar.set_title_widget(self.folder)
+        self.title_label = Gtk.Label(max_width_chars=40,ellipsize=Pango.EllipsizeMode.END,
+                                     css_classes=['heading'])
+        self.title_button = Gtk.Button(child=self.title_label,css_classes=['flat'])
+        self.title_button.connect('clicked',lambda _:self.manage_chat(self.active_chat,'rename'))
+        bar.set_title_widget(self.title_button)
         view.add_top_bar(bar)
         body = Gtk.Box(orientation=ui.VERTICAL,spacing=10)
         view.set_content(Adw.Clamp(maximum_size=800,child=padded(body,16)))
@@ -98,7 +101,9 @@ class Agent(Adw.Application):
         self.status.set_visible(False)
         body.append(self.status)
         self.models = provider_ui.Picker(self)
-        self.entry = ui.Composer(self.send,self.models)
+        self.entry = ui.Composer(self.send,self.models,self.status.set_label)
+        self.folder = self.entry.folder
+        self.folder.connect('clicked',self.choose)
         body.append(self.entry)
         self.model_title()
         self.sidebar()
@@ -116,8 +121,16 @@ class Agent(Adw.Application):
         return False
 
     def folder_title(self):
-        self.folder.get_child().set_label(self.root.name or '/')
+        self.entry.folder_name.set_label((self.root.name or '/') if self.root.is_dir() else 'Choose workspace')
         self.folder.set_tooltip_text('Choose workspace · '+str(self.root))
+
+    def update_title(self):
+        data = self.chats.records.get(self.active_chat)
+        title = storage.title(data) if data else 'New chat'
+        self.title_label.set_label(title)
+        self.title_button.set_tooltip_text(title+' · Rename chat' if data else None)
+        self.title_button.set_can_target(bool(data) and not self.job)
+        self.title_button.set_focusable(bool(data) and not self.job)
 
     def sidebar(self):
         self.chats = storage.Chats()
@@ -161,6 +174,7 @@ class Agent(Adw.Application):
         if self.active_chat in self.recent_rows:
             self.recent_rows[self.active_chat].remove_css_class('current-chat')
         self.active_chat = path
+        self.update_title()
         if path is not None:
             self.recent_rows[path].add_css_class('current-chat')
 
@@ -185,6 +199,10 @@ class Agent(Adw.Application):
         data = self.chats.records[path]
         self.clear(reset_search=False)
         self.select_chat(path)
+        workspace = data.get('workspace')
+        if isinstance(workspace,str) and '\0' not in workspace and Path(workspace).is_absolute():
+            self.root = Path(workspace)
+            self.folder_title()
         # Rendering an older chat must never save a partial log or change its order.
         self.transcript = list(data['log'])
         for title,text in self.transcript:
@@ -193,7 +211,8 @@ class Agent(Adw.Application):
         self.last_direct = conversation.local_result(self.transcript,engine.LIMIT)
         self.previous = data.get('provider','')
         self.history = list(data.get('history',[]))
-        self.status.set_label('Chat opened. Check the workspace before continuing.')
+        if not self.root.is_dir():
+            self.status.set_label('Saved workspace unavailable. Choose a folder beside the model.')
 
     def manage_chat(self,path,action):
         if self.job or path not in self.chats.records:
@@ -223,6 +242,7 @@ class Agent(Adw.Application):
             if action=='rename':
                 self.chats.rename(path,entry.get_text())
                 self.recent_rows[path].set_title(storage.title(self.chats.records[path]))
+                self.update_title()
             else:
                 try:
                     self.chats.delete(path)
@@ -245,7 +265,7 @@ class Agent(Adw.Application):
         return saved
 
     def autosave(self):
-        path = self.chats.update(self.active_chat,self.transcript,self.history,self.previous)
+        path = self.chats.update(self.active_chat,self.transcript,self.history,self.previous,self.root)
         if path is None:
             return
         if path not in self.recent_rows:
@@ -254,6 +274,7 @@ class Agent(Adw.Application):
         else:
             row = self.recent_rows[path]
             row.set_title(storage.title(self.chats.records[path]))
+            self.update_title()
             if row is not self.recent.get_first_child():
                 self.recent.reorder_child_after(row,None)
         self.flush_chats()
@@ -268,7 +289,7 @@ class Agent(Adw.Application):
 
     def persist(self):
         try:
-            self.catalog.save(CONFIG,self.root)
+            self.catalog.save(CONFIG,self.default_root)
             return True
         except OSError:
             self.status.set_label('Unable to save provider settings.')
@@ -295,7 +316,7 @@ class Agent(Adw.Application):
         dialog.set_default_response('cancel')
         def respond(_,response):
             if response=='fresh':
-                self.clear()
+                self.clear(keep_draft=True)
                 self.send()
             elif response=='share':
                 self.send(share_with=dest)
@@ -336,8 +357,13 @@ class Agent(Adw.Application):
         box.append(label('Ask in your own words. Agent can use tools when needed. Review each proposed action and where its results go. You can cancel before it runs.','dim-label'))
         dialog.present(self.win)
 
-    def clear(self,*_,reset_search=True):
+    def clear(self,*_,reset_search=True,keep_draft=False):
         self.select_chat(None)
+        if not keep_draft:
+            self.root = self.default_root
+            self.folder_title()
+            self.entry.tray.clear()
+            self.entry.set_text('')
         self.previous = ''
         if reset_search:
             self.search.set_text('')
@@ -358,17 +384,30 @@ class Agent(Adw.Application):
         self.log.append(self.welcome)
         self.scroll.set_child(self.log)
 
+    def set_workspace(self,path):
+        if self.job:
+            return
+        if not path or not Path(path).is_dir():
+            self.status.set_label('Choose an available local folder.')
+            return
+        self.root = self.default_root = Path(path).resolve()
+        self.folder_title()
+        self.last_direct = ''
+        self.policy = dict(local=False,web=False,shell=True)
+        self.status.set_label('')
+        self.persist()
+        if self.active_chat:
+            self.autosave()
+
     def choose(self,*_):
+        current = self.active_chat
         def selected(dialog,res):
             try:
                 path = dialog.select_folder_finish(res).get_path()
             except GLib.Error:
                 return
-            if path and not self.job:
-                self.root = Path(path).resolve()
-                self.folder_title()
-                self.clear()
-                self.persist()
+            if current==self.active_chat:
+                self.set_workspace(path)
 
         Gtk.FileDialog(title='Choose a local workspace').select_folder(self.win,None,selected)
 
@@ -421,6 +460,7 @@ class Agent(Adw.Application):
         for widget in (self.side,self.folder,self.new_button):
             widget.set_sensitive(not state)
         self.entry.busy(state)
+        self.update_title()
         self.status.set_label('Thinking…' if state else '')
 
     def activity(self,action):
@@ -428,6 +468,7 @@ class Agent(Adw.Application):
                      info='Checking file details…',mkdir='Creating folder…',create='Creating file…',
                      install='Waiting for Debian to install and verify the package…',
                      installed='Checking package status…',latest='Checking local APT lists…',context='Thinking…',
+                     attached='Checking attached item…',
                      page='Reading web page…',edit='Updating and verifying the file…',system_info='Checking system details…',
                      package_status='Checking package status…',shell='Running command…',news='Fetching headlines…',search='Searching the web…')
         self.status.set_label(names.get(action,'Working…'))
@@ -459,6 +500,8 @@ class Agent(Adw.Application):
             notice = 'Review the removed (−) and added (+) lines. The saved file will be checked. '+notice
         elif action=='context':
             notice = 'Share this previous result with '+str(urlsplit(base).hostname)+' for this follow-up?'
+        elif action=='attached':
+            notice = 'Share the names in this folder or the text of this file, read-only. '+notice
         elif action=='page':
             notice = 'Request this page from '+str(urlsplit(task['url']).hostname)+'. '+notice
         elif action == 'search':
@@ -470,10 +513,10 @@ class Agent(Adw.Application):
                      install='Install '+task.get('package',''),installed='Check installation',
                      latest='Check for a package update',context='Share previous result',
                      page='Read this web page',edit='Apply this file change',system_info='Check system details',
-                     package_status='Check package and updates',
+                     package_status='Check package and updates',attached='Inspect attached item',
                      news='Get headlines',search='Search the web')
         dialog = Adw.AlertDialog.new(names[action]+'?',notice)
-        if action in ('context','install'):
+        if action in ('context','install','attached'):
             preview = task['preview']
         elif action=='system_info':
             preview = 'Operating system name, version and CPU architecture'
@@ -514,27 +557,92 @@ class Agent(Adw.Application):
         dialog.connect('response',answered)
         dialog.present(self.win)
 
-    def send(self,*_,share_with=None):
+    def confirm_attachments(self,items,provider):
+        destination = pv.identity(provider)
+        selection = tuple(self.catalog.active)
+        epoch = self.entry.tray.epoch
+        dialog = Adw.AlertDialog.new('Share attachments?',
+            'Send document text, images and item names to '+pv.name(provider)+' at '+provider['url']+
+            ' for this request? Folder listings and file reads each need separate approval.')
+        details = '\n\n'.join(i.name+' · '+i.detail for i in items)
+        dialog.set_extra_child(Gtk.ScrolledWindow(child=label(details),max_content_height=210,
+                               propagate_natural_height=True,hscrollbar_policy=Gtk.PolicyType.NEVER))
+        dialog.add_response('cancel','Cancel')
+        dialog.add_response('allow','Send')
+        dialog.set_default_response('cancel')
+        dialog.set_close_response('cancel')
+        dialog.set_response_appearance('allow',Adw.ResponseAppearance.SUGGESTED)
+
+        def current():
+            return (epoch==self.entry.tray.epoch and items==tuple(self.entry.tray.items)
+                    and selection==tuple(self.catalog.active or ())
+                    and destination==pv.identity(self.catalog.providers[selection[0]]))
+
+        def respond(_,response):
+            if response!='allow' or self.job or not current():
+                return
+            self.job = job = threading.Event()
+            self.preparing = True
+            self.busy(True)
+            self.status.set_label('Preparing attachments…')
+
+            def prepared(bundle,error):
+                if self.job is not job:
+                    return
+                self.job = None
+                self.preparing = False
+                self.busy(False)
+                if error:
+                    self.status.set_label(error)
+                elif current():
+                    self.send(share_with=destination,bundle=bundle)
+
+            def worker():
+                try:
+                    bundle = attachments.Bundle(items)
+                except Exception as exc:
+                    GLib.idle_add(prepared,None,str(exc) or 'Could not read attachments.')
+                else:
+                    GLib.idle_add(prepared,bundle,None)
+            threading.Thread(target=worker,daemon=True).start()
+
+        dialog.connect('response',respond)
+        dialog.present(self.win)
+
+    def send(self,*_,share_with=None,bundle=None):
         if self.installing:
             return
         if self.job:
             self.stop_job()
             self.busy(False)
+            if self.preparing:
+                self.preparing = False
+                self.status.set_label('Cancelled. Attachments were not sent.')
+                return
             self.add('Stopped','No further steps will run. Completed changes remain.')
             return
+        if self.entry.tray.pending:
+            return
+        items = tuple(self.entry.tray.items)
         prompt = self.entry.get_text().strip()
+        if not prompt and items:
+            prompt = 'Describe the attached items.'
         if not prompt:
+            return
+        if not self.root.is_dir():
+            self.folder_title()
+            self.status.set_label('Workspace unavailable. Choose a folder beside the model.')
             return
         base = ''
         try:
             connected = self.catalog.valid(self.catalog.active)
-            task = actions.direct(prompt,self.last_package,connected=connected,quick_web=self.policy['web'])
+            task = None if items else actions.direct(prompt,self.last_package,connected=connected,quick_web=self.policy['web'])
             topic = task.get('package') if task else None
             # Advice belongs to the conversation. Keep the subject for a later
             # explicit request to install it, without installing anything now.
             if connected and task and task['action']=='instructions':
                 task = None
-            if not task and not self.history and not self.last_direct and packages.version_question(prompt):
+            if not items and not task and not self.history and not self.last_direct and packages.version_question(prompt):
                 task = dict(action='clarify_version')
             if task:
                 task,root = actions.target(task,self.root,self.places)
@@ -552,13 +660,20 @@ class Agent(Adw.Application):
                 if pv.needs_consent(self.history,self.previous,provider) and share_with!=pv.identity(provider):
                     self.confirm_history(provider)
                     return
+                if items and bundle is None:
+                    self.confirm_attachments(items,provider)
+                    return
                 self.catalog.select([pid,model])
                 self.persist()
         except (ValueError,OSError) as exc:
             self.status.set_label(str(exc))
             return
+        self.entry.tray.clear()
         self.entry.set_text('')
-        self.add('You',prompt)
+        message = prompt
+        if items:
+            message += '\n\nAttached · '+', '.join(i.name for i in items)
+        self.add('You',message)
         self.last_package = topic
         if task and task['action'] in ('instructions','clarify','clarify_version'):
             self.last_direct = ''
@@ -570,11 +685,11 @@ class Agent(Adw.Application):
                 self.add('Agent','Which Debian package do you mean? For example, “install chromium”.')
             self.status.set_label('')
             return
-        private = self.last_direct if not task else ''
-        if task:
+        private = self.last_direct if not task and not items else ''
+        if task or items:
             self.last_direct = ''
         receipts = []
-        tools = engine.available(bool(private),self.policy['shell'])
+        tools = engine.available(bool(private),self.policy['shell'],folders=bool(bundle and bundle.folders))
         preferences = self.catalog.preferences
         self.job = job = threading.Event()
         self.busy(True)
@@ -609,6 +724,7 @@ class Agent(Adw.Application):
             if self.job is job:
                 if answer:
                     self.previous = pv.identity(provider)
+                    history[-1] = dict(role='user',content=message)
                     self.history = conversation.remember(history,answer,receipts)
                     self.autosave()
                     self.last_direct = ''
@@ -638,10 +754,12 @@ class Agent(Adw.Application):
                 if not job.is_set():
                     session = pv.Session(provider,model,key,tools)
                     answer = engine.run(session,history,root,approve,show,job,preferences=preferences,
-                                        private=private,receipts=receipts,names=tools)
+                                        private=private,receipts=receipts,names=tools,bundle=bundle)
             except HTTPError as e:
                 if direct:
                     show('Source unavailable',f'HTTP {e.code}. Try another source or search term.')
+                elif bundle and bundle.images and e.code in (400,415,422):
+                    show('Provider error',f'HTTP {e.code} · The request was rejected. Check that the model accepts images.')
                 else:
                     show('Provider error',engine.provider_error(e.code))
             except URLError:

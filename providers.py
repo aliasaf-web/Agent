@@ -287,7 +287,8 @@ class Session:
         self.model = model
         self.key = key
         self.names = names
-        self.tools = toolkit.definitions(names,provider['kind'] in ANTHROPIC)
+        self.anthropic = provider['kind'] in ANTHROPIC
+        self.tools = toolkit.definitions(names,self.anthropic)
         self.native = True
         self.started = False
 

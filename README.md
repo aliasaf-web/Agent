@@ -4,10 +4,10 @@ A general-purpose AI assistant for conversation, writing, research and tasks tha
 
 ## Install
 
-Download [aliasaf-agent_0.7.0_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_0.7.0_all.deb) and run these commands from the download folder.
+Download [aliasaf-agent_0.8.0_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_0.8.0_all.deb) and run these commands from the download folder.
 
 ```sh
-sudo apt install ./aliasaf-agent_0.7.0_all.deb
+sudo apt install ./aliasaf-agent_0.8.0_all.deb
 aliasaf-agent
 ```
 
@@ -55,15 +55,27 @@ Agent uses Debian's libsecret-tools and a desktop Secret Service such as GNOME K
 
 On upgrade from 0.3.0, the previous URL, model and saved profiles are imported. Enter keys once because the older version kept them in memory. The original profile files remain on disk. Chat history, the working folder and direct tools are preserved.
 
-## Chat interface in 0.7.0
+## Chat interface in 0.8.0
 
 - The rectangular writing box expands as you type. Press **Enter** to send and **Shift+Enter** to insert a line break. Long drafts scroll inside the box. The send button becomes Stop during a request.
 - Choose a model inside the writing box or open Provider Settings from there.
 - Toggle the sidebar with the top left button. **Tools and approvals** and **Provider Settings** are at the bottom.
 - **Recent chats** shows the most recently active conversation first and highlights the open chat. Your first message starts a local save. Each new message updates the same conversation. Opening a chat leaves its order unchanged. Earlier saved chats appear here too.
 - **Search chats** checks titles and full message text. Titles come from the first meaningful user message and require no model call. Use the three-dot menu on a chat to **Rename** it or **Delete** it after confirmation.
-- Select the folder name in the header to change workspace. Hover for its full path.
+- The header shows **New chat** or your current chat title. Click the title of a saved chat to rename it.
+- Choose the working folder beside the model in the writing box. Hover to see the full path. Changing folders keeps the conversation open. Each chat remembers its workspace. New chats and older chats without a saved workspace use your last explicit choice.
 - Your messages appear on the right. Agent replies support basic Markdown headings, bold, lists, web links, inline code and fenced code with a separate copy button. News cards keep the source link and show timestamps and descriptions when supplied.
+
+## Attachments
+
+Use **+** in the writing box to attach files, folders or images. You can also drop items on the box or paste a screenshot with **Ctrl+V**. Remove an item with **×**. Enter a question and press **Send**, or send the items alone for a description.
+
+Review the item list and provider before sending. Cancelling keeps the draft. Agent sends the selected file text, processed images and item names to the selected model for this request. The chat stores names and messages, including anything the model quotes in its answer. The original contents are excluded from later requests. Reattach an item to give access again.
+
+- Text and source files support UTF-8 and UTF-16 with a byte order mark. Agent extracts text from PDFs, DOCX and ODT on your computer. For scanned pages or graphics, attach images.
+- Images require a model with vision support. Still PNG, JPEG, WebP and GIF files are resized to fit 2048 × 2048 pixels.
+- Attaching a folder keeps the workspace unchanged. The model initially receives only its name and a temporary identifier. Each directory listing or individual document read needs your approval. This tool is read-only. It skips hidden entries and symbolic links, and lists up to 200 entries at a time.
+- Each message accepts up to 12 items, 16 MB per file, 64,000 extracted characters in total and 12 MB of processed images. Providers may impose smaller limits.
 
 ## Tools and privacy
 
@@ -71,7 +83,7 @@ Most natural-language requests go to the chosen model. Simple local listings and
 
 For use without a model, the optional shortcuts remain available. Use `/list`, `/find`, `/info`, `/read` and `/mkdir` with a workspace path or filename pattern, `/install` with a package, `/web` with search terms, or `/news` with an optional topic. Folder names in direct listings can refer to personal folders configured by your desktop. Use a leading `./` to insist on a workspace subfolder.
 
-Chats save automatically as plain text JSON with user-only permissions in `~/.local/share/aliasaf-agent/chats/` by default. They include messages and displayed tool output, which can contain private information. Empty chats and unsent drafts are excluded. If saving fails, Agent keeps the changes in memory and offers a retry. Reopening a chat keeps the current workspace and resets approval choices. Starting a new chat or changing workspace leaves the previous conversation in **Recent chats**.
+Chats save automatically as plain text JSON with user-only permissions in `~/.local/share/aliasaf-agent/chats/` by default. They include the workspace path, messages and displayed tool output, which can contain private information. Empty chats and unsent drafts are excluded. If saving fails, Agent keeps the changes in memory and offers a retry. Reopening a chat restores its saved workspace and resets approval choices. If the folder is unavailable, choose another beside the model before sending.
 
 ## Permissions and limits
 
@@ -84,7 +96,7 @@ Read the destination and preview before approving. Model-backed requests share p
 ```sh
 python3 -m unittest -v
 sh build.sh
-sudo apt install ./aliasaf-agent_0.7.0_all.deb
+sudo apt install ./aliasaf-agent_0.8.0_all.deb
 ```
 
 To smoke test the installed app with a simulated provider, install xvfb, xauth and dbus-x11 and run `GTK_A11Y=none timeout 30s xvfb-run -a dbus-run-session -- python3 smoke.py`. Remove the app with `sudo apt remove aliasaf-agent`. Settings remain in `~/.config/aliasaf-agent/` by default.

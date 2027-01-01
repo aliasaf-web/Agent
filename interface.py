@@ -5,6 +5,7 @@ gi.require_version('Adw','1')
 gi.require_version('Gdk','4.0')
 from gi.repository import Adw, Gtk, Gdk, GLib, Pango
 import presentation as fmt
+from attachment_ui import Tray
 
 VERTICAL = Gtk.Orientation.VERTICAL
 START = Gtk.Align.START
@@ -20,6 +21,8 @@ CSS = """
 .agent-composer textview, .agent-composer textview text { background-color: transparent; }
 .agent-composer textview, .agent-hint, .agent-message { font-size: 1.055em; }
 .agent-composer button { border-radius: 6px; }
+.attachment-chip { background-color: alpha(currentColor, 0.065); padding: 6px 5px 6px 10px; border-radius: 8px; }
+.agent-composer .workspace { padding: 4px 8px; }
 .agent-user {
   background-color: alpha(@accent_bg_color, 0.16);
   border-radius: 12px 12px 3px 12px;
@@ -177,8 +180,10 @@ def message(title,text):
 
 
 class Composer(Gtk.Box):
-    def __init__(self,send,popover):
+    def __init__(self,send,popover,report):
         super().__init__(orientation=VERTICAL,spacing=6,css_classes=['agent-composer'])
+        self.tray = Tray(self,report)
+        self.append(self.tray.preview)
         self.editor = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR,accepts_tab=False,
                                    pixels_inside_wrap=3)
         self.buffer = self.editor.get_buffer()
@@ -196,11 +201,18 @@ class Composer(Gtk.Box):
         keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         keys.connect('key-pressed',self.key_press,send)
         self.editor.add_controller(keys)
-        row = Gtk.Box(spacing=8)
-        self.model_name = Gtk.Label(ellipsize=Pango.EllipsizeMode.END,max_width_chars=28)
+        row = Gtk.Box(spacing=4)
+        row.append(self.tray.button)
+        self.model_name = Gtk.Label(ellipsize=Pango.EllipsizeMode.END,max_width_chars=24)
         self.picker = Gtk.MenuButton(child=self.model_name,popover=popover,has_frame=False,
                         direction=Gtk.ArrowType.UP,always_show_arrow=True,tooltip_text='Switch model')
         row.append(self.picker)
+        folder = Gtk.Box(spacing=6)
+        folder.append(Gtk.Image(icon_name='folder-open-symbolic'))
+        self.folder_name = Gtk.Label(max_width_chars=18,ellipsize=Pango.EllipsizeMode.MIDDLE)
+        folder.append(self.folder_name)
+        self.folder = Gtk.Button(child=folder,css_classes=['flat','workspace'])
+        row.append(self.folder)
         row.append(Gtk.Box(hexpand=True))
         self.button = Gtk.Button(icon_name='go-up-symbolic',css_classes=['suggested-action'],
                                  tooltip_text='Send (Enter) · New line (Shift+Enter)',sensitive=False)
@@ -209,8 +221,11 @@ class Composer(Gtk.Box):
         self.append(row)
 
     def key_press(self,controller,keyval,keycode,state,send):
+        if (Gdk.keyval_to_lower(keyval)==Gdk.KEY_v and
+                state & Gtk.accelerator_get_default_mod_mask()==Gdk.ModifierType.CONTROL_MASK):
+            return self.tray.paste()
         if keyval in (Gdk.KEY_Return,Gdk.KEY_KP_Enter) and not state & Gdk.ModifierType.SHIFT_MASK:
-            if self.get_text().strip():
+            if self.button.get_sensitive():
                 send()
             return True
         return False
@@ -224,7 +239,8 @@ class Composer(Gtk.Box):
     def changed(self,*_):
         self.hint.set_visible(not self.buffer.get_char_count())
         text = self.get_text()
-        self.button.set_sensitive(bool(text.strip()))
+        self.button.set_sensitive(self.tray.working or
+                                  (not self.tray.pending and bool(text.strip() or self.tray.items)))
         # Size even when the TextView only reports the size of its viewport.
         height = 42
         if text:
@@ -238,7 +254,8 @@ class Composer(Gtk.Box):
     def busy(self,state):
         self.editor.set_sensitive(not state)
         self.picker.set_sensitive(not state)
-        self.button.set_sensitive(state or bool(self.get_text().strip()))
+        self.tray.busy(state)
+        self.changed()
         self.button.set_icon_name('media-playback-stop-symbolic' if state else 'go-up-symbolic')
         self.button.set_tooltip_text('Stop' if state else 'Send (Enter) · New line (Shift+Enter)')
         if not state:

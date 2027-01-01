@@ -13,6 +13,8 @@ SPECS = {
     'find': ('Find filenames recursively.', {'path':'Relative folder', 'query':'Name fragment or *.extension'}),
     'info': ('Inspect file size and modification time.', {'path':'Relative path'}),
     'read': ('Read text from a workspace file.', {'path':'Relative file path'}),
+    'attached': ('Inspect a folder attached to this message, read-only. List one directory or read one document.',
+                 {'folder_id':'ID from the attached folder','relative':'Use . to list the root or a relative subfolder or file name'}),
     'mkdir': ('Create one new directory.', {'path':'Relative folder path'}),
     'create': ('Write a new UTF-8 file without overwriting.', {'path':'Relative file path','content':'Full file text'}),
     'edit': ('Replace one unique passage of an existing text file. Read the file first.',
