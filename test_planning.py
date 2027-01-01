@@ -141,16 +141,38 @@ class Planning(unittest.TestCase):
         self.assertEqual(self.model.call_count,3)
         run.assert_called_once()
 
-    def test_advice_cannot_change_the_machine(self):
-        with patch.object(engine,'shell') as run:
-            answer = self.launch('How do I install VLC?',
-                                 [native(dict(action='shell',command='sudo apt install -y vlc',write='true')),
-                                  'Use your software centre.'])
-        self.assertEqual(answer,'Use your software centre.')
-        run.assert_not_called()
-        # Only the read-only preflight may run; nothing that changes the machine.
-        self.assertEqual({call.args[0]['action'] for call in self.approve.call_args_list},
-                         {'system_info'})
+    def test_a_question_may_look_at_this_machine(self):
+        """Asking what is here is answered by looking, not by refusing to look."""
+        for request in ('what is installed on this computer','what is my kernel version',
+                        'do not install anything, is ffmpeg already here?'):
+            with self.subTest(request=request):
+                self.assertTrue(engine.advice(request))
+                with patch.object(engine,'shell',return_value='Exit 0\nzzz') as run:
+                    answer = self.launch(request,[native(dict(action='shell',
+                                                              command='pacman -Q',
+                                                              write='false')),'Answered.'])
+                self.assertEqual(answer,'Answered.')
+                run.assert_called_once()
+                # And it is silent in Balanced: nothing can be written, nothing changes.
+                policy = permissions.Policy('balanced',Path.cwd(),dict(shell=True),advice=True)
+                with patch.multiple(permissions.sandbox,enabled=Mock(return_value=True),
+                                    readonly=Mock(return_value=True)):
+                    self.assertEqual(policy.reason(dict(action='shell',command='pacman -Q',
+                                                        write='false'),False,Path.cwd()),'')
+
+    def test_advice_asks_before_a_change_instead_of_refusing(self):
+        policy = permissions.Policy('autonomous',Path.cwd(),dict(shell=True),advice=True)
+        with patch.multiple(permissions.sandbox,enabled=Mock(return_value=True),
+                            readonly=Mock(return_value=True)):
+            self.assertIn('advice',policy.reason(dict(action='shell',command='touch a',
+                                                      write='true'),False,Path.cwd()))
+        task = dict(action='shell',command='sudo apt install -y vlc',write='true')
+        self.assertIn('administrator',policy.reason(task,False,Path.cwd()))
+        with patch.object(engine,'shell',return_value='Exit 0\n') as run:
+            self.launch('How do I install VLC?',[native(task),'Use your software centre.'])
+        # The proposal reaches the user's decision instead of being thrown away.
+        self.assertIn(task,[call.args[0] for call in self.approve.call_args_list])
+        run.assert_called_once()
 
     def test_decisions_and_device_context(self):
         for request in ('Who are you?', 'Explain photosynthesis','Write an email',

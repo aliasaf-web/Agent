@@ -24,6 +24,8 @@
 - Decide shell review by what a command can change, not by its name: a command that runs where nothing is writable needs no approval, and one that changes files or asks for root does.
 - Prove a read-only run really cannot write before trusting it, and ask when this computer cannot prove it.
 - Tell the dialog whether the command changes files or runs as administrator.
+- Answer a question about this computer by looking for the answer instead of refusing every command because the sentence was phrased as a question.
+- Review a change proposed after a question instead of discarding it.
 
 ## 1.2.1 · 1 January 2027
 

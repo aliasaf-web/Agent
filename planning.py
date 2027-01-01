@@ -74,8 +74,9 @@ def hint(request,goal=None):
     """Describe the request to the model without granting or removing anything."""
     goal = goal or intent(request)
     if goal in ADVICE:
-        return ('\nThis request asks for advice or instructions. Answer it directly. A change to'
-                ' the machine needs the user to ask for it and to approve it.')
+        return ('\nThis request asks for advice or instructions. Answer it directly. You may look:'
+                ' system_info and a command that only reads need no approval. Propose a change if the'
+                ' answer needs one, and let the user decide in the dialog.')
     if goal=='install':
         return ('\nThe user wants software installed. Find out what this machine actually uses'
                 ' (system_info, and commands such as command -v) and install it with that system\'s'

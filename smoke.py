@@ -323,6 +323,36 @@ with tempfile.TemporaryDirectory() as tmp:
          patch.object(sandbox,'readonly',return_value=True), \
          patch.object(app.engine,'shell',return_value='Exit 0\n'+tmp):
         exchange('Run pwd',[call('shell',command='pwd',write='false'),'Checked.'])
+    # A question is answered by looking. Asking what is installed here used to
+    # make the app refuse every command; now it looks, and a change it proposes
+    # is reviewed instead of being thrown away.
+    for prompt,command,write,ask in (
+            ('what is installed on this computer','abc-tool --list','false',False),
+            ('how do i install vlc on my pc','sudo apt install -y vlc','true',True)):
+        agent.clear()
+        with patch.object(sandbox,'enabled',return_value=True), \
+             patch.object(sandbox,'readonly',return_value=True), \
+             patch.object(app.engine,'chat',
+                          side_effect=iter([call('shell',command=command,write=write),
+                                            'Done.'])), \
+             patch.object(app.engine,'shell',return_value='Exit 0\nvlc 3.0') as run:
+            agent.entry.set_text(prompt)
+            agent.send()
+            seen = []
+            while agent.job:
+                context.iteration(True)
+                dialog = agent.win.get_visible_dialog()
+                if not dialog:
+                    continue
+                seen.append(dialog.get_heading())
+                dialog.emit('response','cancel' if ask else 'allow')
+                dialog.force_close()
+        assert ('Run command?' in seen) is ask,(prompt,seen)
+        if ask:
+            run.assert_not_called()
+        else:
+            run.assert_called_once()
+    set_mode(1)
     set_mode(1)
     other = agent.active_chat
     agent.restore_chat(second)
