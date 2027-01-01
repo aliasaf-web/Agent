@@ -31,6 +31,8 @@ jobs:
           apt-get install -y ./*.deb
           test "$(aliasaf-agent --version)" = "Agent $(cat VERSION)"
           GTK_A11Y=none GSK_RENDERER=cairo timeout 60s xvfb-run -a dbus-run-session -- python3 smoke.py
+      - name: Probe for a usable shell sandbox
+        run: python3 -c "import sys;sys.path.insert(0,'/usr/share/aliasaf-agent');import sandbox;sys.exit(0 if sandbox.available() else 1)"
       - name: Verify the reviewed shell is confined
         run: timeout 60s python3 check_sandbox.py --require
       - name: Simulate requested software with the real local APT lists
