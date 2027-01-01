@@ -27,7 +27,10 @@ jobs:
       - name: Upgrade and exercise the installed app
         run: |
           set -eu
-          apt-get install -y ./packages/aliasaf-agent_0.9.0_all.deb
+          apt-get install -y ./packages/aliasaf-agent_1.0.0_all.deb
           apt-get install -y ./*.deb
           test "$(aliasaf-agent --version)" = "Agent $(cat VERSION)"
           GTK_A11Y=none GSK_RENDERER=cairo timeout 60s xvfb-run -a dbus-run-session -- python3 smoke.py
+      - name: Check the public installation page on release branches
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/') && github.event.repository.private == false
+        run: timeout 45s python3 check_source.py

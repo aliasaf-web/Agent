@@ -5,8 +5,29 @@ from urllib.parse import urlsplit
 
 
 def transcript_text(log):
-    """Keep every displayed turn, including original code, tool output and URLs."""
-    return '\n\n'.join(f'{title}\n{text}' for title,text in log).replace('\x00','�')
+    """Copy the conversation with source links in place of raw research text."""
+    output = []
+    pending = []
+    def add_sources(answer=''):
+        extra = [u for u in dict.fromkeys(pending) if u not in answer]
+        if extra:
+            output.append('Sources\n'+'\n'.join(extra))
+        pending.clear()
+    for title,text in log:
+        if title in ('Search results','News results'):
+            pending.extend(url for *_,url in stories(text) if url)
+        elif title=='Page results':
+            first = text.partition('\n')[0]
+            if host(first):
+                pending.append(first)
+        else:
+            if title=='You':
+                add_sources()
+            output.append(f'{title}\n{text}')
+            if title=='Agent':
+                add_sources(text)
+    add_sources()
+    return '\n\n'.join(output).replace('\x00','�')
 
 
 def blocks(text):

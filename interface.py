@@ -136,7 +136,9 @@ def message(title,text,cards=(),fetch=None):
         if kind in ('News','Search'):
             count = sum(1 for *_,url in fmt.stories(text) if url)
             caption = f'{kind} · {count} '+('source' if count==1 else 'sources')
-        return Gtk.Expander(label=caption,child=padded(message(kind,text),6))
+        elif kind=='Page' and fmt.host(text.partition('\n')[0]):
+            caption = 'Read · '+fmt.host(text.partition('\n')[0])
+        return Gtk.Expander(label=caption,expanded=False,child=padded(message(kind,text),6))
     block = Gtk.Box(orientation=VERTICAL,spacing=8)
     copy = copy_button(text)
     if title=='You':
@@ -167,6 +169,10 @@ def message(title,text,cards=(),fetch=None):
                                           halign=START,tooltip_text=url)
                     card.append(link)
                 block.append(card)
+        elif title=='Page' and fmt.host(text.partition('\n')[0]):
+            url,_,body = text.partition('\n')
+            block.append(Gtk.LinkButton(uri=url,label='Open '+fmt.host(url),halign=START,tooltip_text=url))
+            block.append(label(body,'agent-message'))
         elif title=='Agent':
             parts = list(fmt.blocks(text))
             if not any(body.strip() for _,body,_ in parts):

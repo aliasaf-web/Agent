@@ -1,5 +1,13 @@
 # Agent releases
 
+## 1.1.0 · 1 January 2027
+
+- Read supplied web pages before answering questions about them.
+- Retain original download links and show clickable sources.
+- Filter unrelated search hits and retry with another source.
+- Report access failures without guessing why a page is unreachable.
+- Keep research folded in chat and use links in copied conversations.
+
 ## 1.0.0 · 1 January 2027
 
 - Remember interrupted requests and verified actions.

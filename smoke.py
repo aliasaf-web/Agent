@@ -451,4 +451,27 @@ with tempfile.TemporaryDirectory() as tmp:
     exchange('continue',[call('mkdir',path='part8'),'Finished'])
     assert (Path(tmp)/'part8').is_dir()
     assert not (Path(tmp)/'must-not-run').exists()
+    print('GTK · Direct pages, clickable citations and chat copy',flush=True)
+    agent.clear()
+    repo = 'https://github.com/aliasaf-web/agent'
+    question = 'tell me how to install '+repo
+    with patch.object(app.engine.webpage,'read',return_value=repo+'\nInstall\nUse the example package.') as page, \
+         patch.object(app.engine,'search') as search:
+        exchange(question,[call('search',query='unrelated'), 'Download and install the package.'])
+        page.assert_called_once_with(repo)
+        search.assert_not_called()
+    assert [t for t,_ in agent.transcript]==['You','Page results','Agent']
+    assert repo in agent.transcript[-1][1]
+    assert 'Use the example package' not in app.fmt.transcript_text(agent.transcript)
+    for reload in (False,True):
+        if reload:
+            chat=agent.active_chat
+            agent.clear()
+            agent.restore_chat(chat)
+        response = agent.log.get_last_child()
+        page = response.get_prev_sibling()
+        assert isinstance(page,app.Gtk.Expander) and not page.get_expanded()
+        assert page.get_label()=='Read · github.com'
+        assert page.get_child().get_first_child().get_next_sibling().get_uri()==repo
+        assert 'href="'+repo+'"' in response.get_last_child().get_prev_sibling().get_label()
     agent.win.close()

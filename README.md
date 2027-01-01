@@ -4,10 +4,10 @@ A general-purpose AI assistant for conversation, writing, research and tasks tha
 
 ## Install
 
-Close Agent before upgrading. Download [aliasaf-agent_1.0.0_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_1.0.0_all.deb) and run these commands from the download folder.
+Close Agent before upgrading. Download [aliasaf-agent_1.1.0_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_1.1.0_all.deb) and run these commands from the download folder.
 
 ```sh
-sudo apt install ./aliasaf-agent_1.0.0_all.deb
+sudo apt install ./aliasaf-agent_1.1.0_all.deb
 aliasaf-agent
 ```
 
@@ -15,15 +15,23 @@ You can also open **Agent** from the applications menu. See the [release notes](
 
 ## Working with Agent
 
-Write naturally and ask follow-up questions in the same chat. With a model selected, Agent can combine research, writing and file operations in one request. For example, ask it to compare two public articles, cite its sources and save the comparison in your workspace. The model decides when it needs tools. Accuracy and tool use depend on the chosen model.
+Write naturally and ask follow-up questions in the same chat. With a model selected, Agent can combine research, writing and file operations in one request. For example, ask it to compare two public articles, cite its sources and save the comparison in your workspace. Agent checks supplied sources first for link-based questions. The model can request additional tools. Accuracy and tool use depend on the chosen model.
 
 - **Research** lets the model search, check headlines and request text from individual public HTTPS pages. Expand the source rows for original links and available dates. A snippet alone cannot establish the full contents of an article.
 - **File changes** follow your approval level. Agent verifies new files after creation. An edit requires a successful read first. When review is needed the dialog shows the proposed changes. Agent replaces one unique passage and checks the result. It rejects a changed preview, hard links, symbolic links and files over 1 MB. The edit uses a replacement file with the original permission bits. Other metadata may change.
-- **Follow-ups** can use up to 16 recent model exchanges subject to a character budget. Agent retains compact records of sources and successful actions. Direct results stay private unless you approve a preview for a follow-up. The visible chat and whole-chat copy include the full displayed results.
-- **Copy whole chat** is beside **New chat** in the top bar. Press **Ctrl+Shift+C** to copy messages, code and source URLs together. Review the text for private information before sharing.
+- **Follow-ups** can use up to 16 recent model exchanges subject to a character budget. Agent retains compact records of sources and successful actions. Direct results stay private unless you approve a preview for a follow-up. You can expand the source rows to inspect the retrieved text.
+- **Copy whole chat** is beside **New chat** in the top bar. Press **Ctrl+Shift+C** to copy messages, code and source URLs together. For model research, the copy includes the source URLs and skips the raw page and search snippets. Direct results stay in the copy. Review the text for private information before sharing.
 - **Reply preferences** in **Tools and approvals** lets you save optional instructions. This text is included in model requests. Keep secrets out of it.
 
 Agent offers native tools to the selected model. For servers that reject tool definitions, it can retry using text-based JSON requests. The same validation and approvals apply to both. If an operation needs approval, the next one waits.
+
+### Asking about a link
+
+Paste a public HTTPS link with a question such as “How do I install this?” or “Compare these two articles.” Agent checks the linked pages under your approval settings and passes readable text and links to your model. It treats requests for instructions as advice. The pages count towards the action limit.
+
+For questions focused on the supplied pages, Agent skips general searches. Ask to check other sources as well if you want a wider search. Agent reports failed reads directly. A page that requires a login, a redirect or JavaScript may need to be opened in a browser. You can paste the relevant text instead.
+
+For general research, Agent checks search results for shared terms, tries another search service when needed and lets the model refine its query. This filter can miss synonyms or keep a misleading result. Use the clickable sources to check important details.
 
 ### Continuing a task
 
@@ -138,12 +146,12 @@ sudo apt install "./aliasaf-agent_$(cat VERSION)_all.deb"
 GTK_A11Y=none GSK_RENDERER=cairo timeout 60s xvfb-run -a dbus-run-session -- python3 smoke.py
 ```
 
-Run just one test with `python3 -m unittest -v test_attachments.AttachmentTests.test_pdf`. The GTK checks use the installed app with simulated model replies and a temporary chat directory. The package comparison checks the rebuilt payload and control files against the release in `packages/`. Run it on a release checkout or after staging an updated package.
+Run just one test with `python3 -m unittest -v test_attachments.AttachmentTests.test_pdf`. The GTK checks use the installed app with simulated model replies and a temporary chat directory. On public release branches, `python3 check_source.py` also reads the live project page and checks for its installation command and download link using a simulated model. The package comparison checks the rebuilt payload and control files against the release in `packages/`. Run it on a release checkout or after staging an updated package.
 
 ### Contributing
 
 - `app.py` coordinates requests, approvals and chat state. See `interface.py`, `attachment_ui.py`, `provider_ui.py` and `presentation.py` for the interface.
-- `engine.py` runs each step. `toolkit.py` validates model calls, `providers.py` manages connections and keys, and `conversation.py` builds the bounded model context.
+- `engine.py` runs each step. `research.py` selects links and checks results and citations. `toolkit.py` validates model calls, `providers.py` manages connections and keys, and `conversation.py` builds the bounded model context.
 - `permissions.py` decides which actions need review. `actions.py`, `edits.py`, `attachments.py`, `webpage.py` and `packages.py` implement local and network operations.
 - `storage.py` manages chats and previews. `runtime.py` owns durable writes, release metadata and diagnostics.
 

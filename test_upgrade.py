@@ -126,8 +126,8 @@ class Upgrade(unittest.TestCase):
             self.assertIn('news.google.com',feed.call_args.args[0])
 
     def test_web_fallback(self):
-        with patch('engine.build_opener',side_effect=OSError()),patch('actions.feed',return_value='links') as feed:
-            self.assertEqual(engine.search('test'),'links')
+        with patch('engine.build_opener',side_effect=OSError()),patch('actions.feed',return_value='Test result\nhttps://example.org/test') as feed:
+            self.assertEqual(engine.search('test'),'Test result\nhttps://example.org/test')
             self.assertIn('bing.com',feed.call_args.args[0])
 
     def test_rss(self):

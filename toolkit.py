@@ -4,9 +4,9 @@ import json
 
 # No credentials, absolute workspace paths or conversation data in tool schemas.
 SPECS = {
-    'search': ('Search the public web for evidence. Include the subject and relevant qualifiers.',
+    'search': ('Find evidence by subject. Prefer a supplied URL over general search.',
                {'query':'Public search terms'}),
-    'page': ('Read visible text from a public HTTPS article supplied by the user or found in search results.',
+    'page': ('Read a public HTTPS page with its links. Prefer original sources. Do not repeat a page already supplied as evidence.',
              {'url':'Exact source URL'}),
     'news': ('Look up recent headlines with dates and links.', {'query':'Topic, or empty for top stories'}),
     'list': ('List a folder in the workspace.', {'path':'Relative folder or . for the workspace'}),

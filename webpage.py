@@ -1,42 +1,86 @@
 """Read an approved public HTTPS document without scripts, cookies or redirects."""
 import runtime
+import re
 from html.parser import HTMLParser
 from http.client import HTTPSConnection
 import ipaddress
 import socket
 import ssl
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit, urlunsplit, urljoin
 
 MAX_PAGE = 1_500_000
 
 
 class Text(HTMLParser):
     skip = {'script','style','noscript','svg','nav','footer','template','iframe'}
-    boundaries = {'p','li','h1','h2','h3','h4','h5','h6','div','br','tr','section','article','title'}
+    boundaries = {'p','li','h1','h2','h3','h4','h5','h6','div','br','tr','section','article','title','pre','main'}
 
-    def __init__(self):
+    def __init__(self,base):
         super().__init__()
+        self.base = base
         self.parts = []
+        self.primary = []
+        self.main = []
+        self.depth = {'article':0,'main':0}
+        self.href = None
+        self.pre = False
         self.hidden = 0
+
+    def add(self,value):
+        self.parts.append(value)
+        if self.depth['article']:
+            self.primary.append(value)
+        if self.depth['main']:
+            self.main.append(value)
 
     def handle_starttag(self,tag,attrs):
         if tag in self.skip:
             self.hidden += 1
-        if not self.hidden and tag in self.boundaries:
-            self.parts.append('\n')
+        if self.hidden:
+            return
+        if tag in self.depth:
+            self.depth[tag] += 1
+        if tag in self.boundaries:
+            self.add('\n')
+        if tag=='pre':
+            self.pre = True
+        if tag=='a':
+            self.href = None
+            href = (dict(attrs).get('href') or '').strip()
+            if href and not href.startswith('#') and len(href)<=4096:
+                try:
+                    url = urljoin(self.base,href)
+                    address(url)
+                    self.href = url
+                except (ValueError,UnicodeError):
+                    pass
 
     def handle_endtag(self,tag):
         if tag in self.skip:
             self.hidden = max(0,self.hidden-1)
-        if not self.hidden and tag in self.boundaries:
-            self.parts.append('\n')
+        if self.hidden:
+            return
+        if tag=='a' and self.href:
+            self.add(' ('+self.href+')')
+            self.href = None
+        if tag=='pre':
+            self.pre = False
+        if tag in self.boundaries:
+            self.add('\n')
+        if tag in self.depth:
+            self.depth[tag] = max(0,self.depth[tag]-1)
 
     def handle_data(self,data):
         if not self.hidden:
-            self.parts.append(data)
+            self.add(data if self.pre else re.sub(r'\s+',' ',data))
 
     def text(self):
-        return '\n'.join(' '.join(line.split()) for line in ''.join(self.parts).splitlines() if line.strip())
+        # Put article text ahead of long site navigation and directory tables.
+        for parts in (self.primary,self.main,self.parts):
+            text = '\n'.join(line.rstrip() for line in ''.join(parts).splitlines() if line.strip())
+            if text.strip():
+                return text.strip()
+        return ''
 
 
 def address(url):
@@ -79,7 +123,10 @@ def read(url):
         conn.request('GET',target,headers={'Accept':'text/html, text/plain','User-Agent':runtime.USER_AGENT})
         response = conn.getresponse()
         if response.status!=200:
-            raise ValueError(f'Page returned HTTP {response.status}. Redirects require a separate request.')
+            reason = f'The server returned HTTP {response.status}.'
+            if 300<=response.status<400:
+                reason += ' Redirects are disabled. Share the final URL.'
+            raise ValueError(reason)
         kind = response.headers.get_content_type()
         if kind not in ('text/plain','text/html','application/xhtml+xml'):
             raise ValueError('Only text and HTML pages are supported.')
@@ -90,7 +137,7 @@ def read(url):
     finally:
         conn.close()
     if kind!='text/plain':
-        parser = Text()
+        parser = Text(url)
         parser.feed(body)
         parser.close()
         body = parser.text()
