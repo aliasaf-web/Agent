@@ -60,18 +60,14 @@ def needs_system(request,goal):
 
 
 ADVICE = ('explain','recommend')
-INSTALL_TOOL = 'propose_install'
+def tools(names,request=''):
+    """Offer every capability this machine has. The model chooses among them.
 
-
-def tools(names,request='',install_enabled=True):
-    """Offer what this system can do. Removal follows a fact, never a guess.
-
-    A request can lower a capability only through a switch the user set (installs
-    off, terminal off, attachments present) or a missing local manager. The model
-    chooses the tool; permissions.Policy decides what runs. Requests for advice
-    are handled by hint() and by raising the review bar, not by hiding tools.
+    A request never adds or removes a tool: only a switch the user set or a
+    missing local capability does that. Requests for advice are handled by
+    hint() and by raising the review bar, not by hiding anything.
     """
-    return [name for name in names if install_enabled or name!=INSTALL_TOOL]
+    return list(names)
 
 
 def hint(request,goal=None):
@@ -81,6 +77,7 @@ def hint(request,goal=None):
         return ('\nThis request asks for advice or instructions. Answer it directly. A change to'
                 ' the machine needs the user to ask for it and to approve it.')
     if goal=='install':
-        return ('\nThe user wants software installed. Only a reviewed local install can change'
-                ' the machine; prefer the install tools over shell commands.')
+        return ('\nThe user wants software installed. Find out what this machine actually uses'
+                ' (system_info, and commands such as command -v) and install it with that system\'s'
+                ' own tools. Ask before changing anything and verify the result afterwards.')
     return ''

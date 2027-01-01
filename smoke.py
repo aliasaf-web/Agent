@@ -121,11 +121,11 @@ with tempfile.TemporaryDirectory() as tmp:
         assert reviewed
         advice.assert_called_once()
         # The catalogue is complete; approvals decide what may run. Advice must
-        # never turn into an installation without one.
-        assert 'propose_install' in str(advice.call_args.args[4])
-        assert not [title for title,_ in agent.transcript if title=='Package']
+        # never turn into a change without one, and no per-distribution tool exists.
+        assert 'shell' in str(advice.call_args.args[4])
+        assert 'propose_install' not in str(advice.call_args.args[4])
+        assert 'apt' not in str(advice.call_args.args[4]).casefold()
     assert 'sudo apt install chromium' in agent.transcript[-1][1]
-    assert agent.last_package=='chromium'
     assert agent.copy_chat.get_sensitive()
     agent.copy_chat.emit('clicked')
     copied = []
@@ -142,37 +142,39 @@ with tempfile.TemporaryDirectory() as tmp:
     assert saved.records[first]['log']==agent.transcript
     before = first.stat().st_mtime_ns
     agent.clear()
-    assert agent.last_package is None
     assert not agent.recent_rows[first].has_css_class('current-chat')
     assert not agent.copy_chat.get_sensitive()
     agent.recent_rows[first].open.emit('clicked')
     assert first.stat().st_mtime_ns==before
     assert agent.transcript==saved.records[first]['log']
-    assert agent.last_package=='chromium'
     assert agent.copy_chat.get_sensitive()
-    print('GTK · Package approvals and follow-ups',flush=True)
-    # Replay the reported exchange without touching the machine's packages.
-    with patch.object(app.packages,'command') as command, patch.object(app.pv,'chat') as model:
-        present = (0,'install ok installed\t123.0-1')
-        command.side_effect = [present,present,present,
-            (0,'  Candidate: 123.0-1\n        500 https://example.org trixie/main amd64 Packages')]
-        for prompt in ('install chromium','what version?','is it the latest'):
-            approved = False
-            agent.entry.set_text(prompt)
-            agent.send()
-            while agent.job:
-                context.iteration(True)
-                dialog = agent.win.get_visible_dialog()
-                if dialog and not approved:
-                    approved = True
-                    assert dialog.get_heading() in ('Check installation?','Check for updates?')
-                    dialog.emit('response','allow')
-                    dialog.force_close()
-            assert agent.transcript[-1][0]=='Package'
-            assert 'chromium 123.0-1' in agent.transcript[-1][1]
-        assert 'local APT lists' in agent.transcript[-1][1]
-        model.assert_not_called()
-        assert app.storage.Chats().recent()==[first]
+    print('GTK · An administrator command is reviewed, not refused',flush=True)
+    # Any distribution's installer is allowed; the model writes the command and
+    # the user approves it. Nothing here knows about Fedora, Arch or Debian.
+    for command,expected in (('sudo dnf install -y mpv','administrator'),
+                             ('sudo pacman -S --noconfirm mpv','administrator'),
+                             ('sudo apt-get install -y mpv','administrator')):
+        agent.clear()
+        answers = iter([call('shell',command=command),'Checked.'])
+        app.engine.chat = lambda *_: next(answers)
+        reviewed = None
+        agent.entry.set_text('install the player on this pc')
+        agent.send()
+        while agent.job:
+            context.iteration(True)
+            dialog = agent.win.get_visible_dialog()
+            if dialog and not reviewed:
+                preview = dialog.get_extra_child().get_child()
+                if isinstance(preview,app.Gtk.Viewport):
+                    preview = preview.get_child()
+                assert command in preview.get_text()
+                assert 'Runs as administrator' in preview.get_text()
+                assert dialog.get_response_label('allow')=='Allow once'
+                reviewed = 'cancel'
+                dialog.emit('response','cancel')
+                dialog.force_close()
+        assert reviewed=='cancel'
+        assert not [title for title,_ in agent.transcript if title=='Package']
     agent.clear()
     set_mode(1)
     agent.policy['local'] = True
@@ -508,21 +510,14 @@ with tempfile.TemporaryDirectory() as tmp:
         assert page.get_label()=='Read · github.com'
         assert page.get_child().get_first_child().get_next_sibling().get_uri()==repo
         assert 'href="'+repo+'"' in response.get_last_child().get_prev_sibling().get_label()
-    print('GTK · Software choice, approval, cancellation and version follow-up',flush=True)
-    user='install light video player on my pc'
-    reason='A compact option for local playback.'
+    print('GTK · An install request is the model using this machine',flush=True)
+    # Nothing here knows a distribution. The model runs the system's own
+    # installer through the reviewed shell, and a refusal is a refusal.
     for response in ('cancel','allow'):
         agent.clear()
-        suggestion=call('propose_install',package='mpv',reason=reason)
-        results=[(0,'mpv - simple video player'),(0,'unknown ok not-installed'),
-                 (0,'Inst library (1 Debian [amd64])\nInst mpv (2.0-1 Debian [amd64])'),
-                 (0,'Package: mpv\nVersion: 2.0-1\nDescription: small video player')]
-        present=(0,'install ok installed\t2.0-1')
-        if response=='allow':
-            results.extend([(0,'Done'),present])
-        with patch.object(app.packages,'command',side_effect=results) as command, \
-             patch.object(app.pv,'chat',side_effect=['I cannot install software directly. Try Windows.',suggestion]) as chat:
-            agent.entry.set_text(user)
+        command = call('shell',command='sudo dnf install -y mpv')
+        with patch.object(app.pv,'chat',side_effect=['I cannot install software on Linux.',command,'Installed.']) as chat:
+            agent.entry.set_text('install light video player on my pc')
             agent.send()
             reviewed=False
             while agent.job:
@@ -530,47 +525,33 @@ with tempfile.TemporaryDirectory() as tmp:
                 dialog=agent.win.get_visible_dialog()
                 if dialog and not reviewed:
                     reviewed=True
-                    assert dialog.get_heading()=='Install mpv?'
+                    assert dialog.get_heading()=='Run command?'
                     assert dialog.get_default_response()=='cancel'
                     preview=dialog.get_extra_child().get_child()
                     if isinstance(preview,app.Gtk.Viewport):
                         preview=preview.get_child()
-                    for detail in (reason,'mpv 2.0-1','library','small video player'):
-                        assert detail in preview.get_text()
-                    assert command.call_count==4
+                    assert 'sudo dnf install -y mpv' in preview.get_text()
+                    assert 'Runs as administrator' in preview.get_text()
                     dialog.emit('response',response)
                     dialog.force_close()
-            assert reviewed and chat.call_count==2 and not agent.installing
-            assert 'propose_install' in str(chat.call_args.args[4])
-            assert 'mpv - simple video player' in str(chat.call_args.args[3])
-            assert len(agent.transcript)==2 and agent.transcript[-1][0]=='Package'
-            assert '2.0-1' not in str(agent.history)
+            # The prose claim was not accepted: the model had to run something,
+            # and a declined command ends the request instead of being retried.
+            assert reviewed and chat.call_count==(3 if response=='allow' else 2)
+            # The catalogue is the same for every request: no installer tool exists.
+            assert 'shell' in str(chat.call_args.args[4])
+            assert 'propose_install' not in str(chat.call_args.args[4])
+            assert not [title for title,_ in agent.transcript if title=='Package']
             if response=='cancel':
-                assert 'cancelled' in agent.transcript[-1][1] and command.call_count==4
+                assert agent.transcript[-1][1]=='Action cancelled.'
             else:
-                assert agent.transcript[-1][1]=='Installed and verified mpv 2.0-1.'
-                assert command.call_args_list[-2].args[0][-1]=='mpv=2.0-1'
-                assert command.call_count==6
-    saved_install=agent.active_chat
-    agent.clear()
-    agent.restore_chat(saved_install)
-    assert agent.last_package=='mpv'
-    with patch.object(app.packages,'command',return_value=present) as command,patch.object(app.pv,'chat') as chat:
-        agent.entry.set_text('what version?')
-        agent.send()
-        while agent.job:
-            context.iteration(True)
-        chat.assert_not_called()
-        assert command.call_args.args[0][-1]=='mpv'
-        assert 'mpv 2.0-1' in agent.transcript[-1][1]
-    agent.clear()
+                assert agent.transcript[-1][1]=='Installed.'
     agent.policy['shell']=False
-    with patch.object(app.packages,'command') as command, patch.object(app.pv,'chat') as chat:
-        agent.entry.set_text(user)
+    with patch.object(app.pv,'chat') as chat:
+        agent.entry.set_text('install light video player on my pc')
         agent.send()
         while agent.job:
             context.iteration(True)
         assert 'disabled' in agent.transcript[-1][1]
         chat.assert_not_called()
-        command.assert_not_called()
+    agent.policy['shell']=True
     agent.win.close()

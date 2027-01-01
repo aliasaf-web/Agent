@@ -16,12 +16,12 @@ AUTO = object()
 RISK = {
     'search':'network', 'news':'network', 'page':'network',
     'list':'read', 'find':'read', 'info':'read', 'read':'read', 'attached':'read',
-    'system_info':'read', 'package_search':'read', 'package_status':'read',
+    'system_info':'read',
     'previous_result':'read', 'context':'read', 'sensitive':'read',
     'mkdir':'write', 'create':'write', 'edit':'write', 'move':'write', 'copy':'write',
     'trash':'privileged', 'logs':'privileged', 'service_action':'privileged',
     'service_status':'read',
-    'shell':'privileged', 'propose_install':'privileged', 'install':'privileged',
+    'shell':'privileged',
 }
 # Changing files that already exist is a different act from adding new ones.
 FILE_OPS = ('move','copy','trash')
@@ -119,8 +119,7 @@ class Policy:
             return ''
         if action in ('read','list','find','info','attached','context','shell','package_search'):
             self.private = True
-        if action in ('installed','latest','package_status','package_search','system_info',
-                      'service_status'):
+        if action in ('system_info','service_status'):
             return ''
         if action=='install':
             return 'Installing software changes your system.'

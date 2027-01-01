@@ -39,19 +39,17 @@ Choose **Tools and approvals → Actions per request** to set a limit of 8, 24 (
 
 When Agent pauses, send **continue** in the same chat. After a provider failure, fix the connection or quota issue and send **try again**. Agent saves the original message and compact records of verified actions as it works. The model can use that context even after reopening the chat. A new turn gives it a fresh action limit. Check unfinished changes before continuing, especially after using Stop. Attach any files or images the model needs again.
 
-## Local package management
+## Installing software
 
-You can name a package or describe the job you need an app to do. For example, try “find and install a lightweight text editor”. With a model selected, Agent checks the system it detected, compares matching descriptions from your local package lists and lets the model propose one package. The review shows the model’s reason, the package version and planned dependency changes. Choose **Install** or **Cancel**. If the package is already installed, Agent reports its version.
+Agent does not ship a package-manager table, and it does not refuse because of your distribution. It gives the model the machine: the detected facts, one general command tool, and your approval.
 
-An exact request such as `install chromium` still works locally without a model. Requests for recommendations or instructions do not enable installation. After a recommendation, “install it” starts a separate request for review. If the choice is unclear, name the package.
+Ask for something that needs software — “install a lightweight video player”, “I need a PDF tool”, “get ripgrep and search this folder” — and the model reads what this system is, finds the tool it needs, installs it with whatever this system actually uses, then uses it. The same request works on Debian, Fedora, Arch, openSUSE or Alpine because nothing in the code names a distribution.
 
-A follow-up about the version or updates stays local, including after reopening a saved conversation. Agent checks the installed version and compares it with the candidate in your local package lists. The lists may be stale. This check does not update them or determine the latest upstream release.
+**What you see before anything changes:** the exact command, with the working folder. If the command starts with `sudo`, the dialog says it will run as administrator and your desktop asks for the password — Agent never asks for it in chat.
 
-Installation works with one exact repository package name at a time. Agent supports APT today: on a system without it, installation and package lookup are unavailable and Agent says so instead of guessing. The app uses your configured APT sources and current package lists. It requests approval in Agent, then invokes the system authentication service for that specific package and version. Use only the desktop authentication dialog for an administrator password. The app does not ask for it in chat. A desktop polkit agent is required when authentication is needed. If the package cannot be found, check its name and refresh stale package lists in your package manager.
+**Why `sudo` and not a hidden installer:** a windowed app cannot answer sudo's password prompt. Agent hands `sudo` commands to the desktop's own authentication dialog (polkit), which needs no extra privilege from the model. Everything else runs confined when bubblewrap is available.
 
-The installer rejects removal plans and checks the installed version after APT completes. Dependency changes are estimates from an APT simulation. After clicking **Install**, cancel at the system prompt or let Debian finish. Agent disables Stop and window closing during the transaction to avoid interrupting package configuration. The model can only propose a package. The local installer checks its name, simulates the changes, and requires your explicit approval in every mode. It accepts no downloaded files or model-supplied command arguments. Verification checks the installed package version. Agent does not launch the application to test it.
-
-When relevant, your model receives the detected distribution, version, processor architecture, package manager, session type and matching package names and descriptions. Agent reads these facts from the running machine when the request needs them and never stores a distribution name in its own instructions. **Ask always** lets you review these checks first. Package transaction output stays local. **Allow terminal and install requests** controls whether Agent can propose or perform an installation.
+**The honest limit:** Agent cannot guarantee "this exact version was installed" from an arbitrary command the way it could from a table of parsed output. It reports what the command actually printed and, when a check is cheap, what is now on the machine. Nothing claims success that did not happen. A command that changes the machine is never considered done because the model said so: a recognised action with no successful tool behind it is sent back to the model.
 
 ## Provider Settings
 
@@ -103,21 +101,21 @@ Agent stores a thumbnail and a larger processed image locally under `~/.local/sh
 
 ## Tools and privacy
 
-Choose **Tools and approvals → Approval level**. This setting applies across conversations and survives restarts. The same dialog shows the system Agent detected and warns when local installation is unavailable.
+Choose **Tools and approvals → Approval level**. This setting applies across conversations and survives restarts. The same dialog shows the system Agent detected for this computer.
 
 | Level | What Agent can do automatically |
 | --- | --- |
 | Ask always | Send files and images you explicitly attach. Each tool request needs approval. |
-| Balanced (default) | Also search the web, check news, read public pages, inspect ordinary workspace and attached files, check system and package details, create new workspace files and folders, and copy a file to a new name. |
+| Balanced (default) | Also search the web, check news, read public pages, inspect ordinary workspace and attached files, check system details, create new workspace files and folders, and copy a file to a new name. |
 | Autonomous | Also edit ordinary workspace files, move files, and run a limited set of routine commands such as `pwd`, `uname -m`, `nproc` and `free -h`. |
 
 Moving, copying and recycling are reviewed before they touch anything, and the dialog shows the same paths that will be used. Recycling always needs approval, because it removes an item from where it was.
 
-Approval dialogs explain why Agent is asking. Automatic model listings omit hidden and potentially sensitive names. Shell directory listings require review. Installations, destructive commands, scripts, other unrestricted commands and sharing a previous private result still require review. Mixing local files and public web requests in a single task can also require review. Agent checks for sensitive names and common credential patterns. These checks can miss private information, especially in images. Check the selected workspace and attachments before sending.
+Approval dialogs explain why Agent is asking. Automatic model listings omit hidden and potentially sensitive names. Shell directory listings require review. Every command, every administrator command, every script and sharing a previous private result require review in every mode. Mixing local files and public web requests in a single task can also require review. Agent checks for sensitive names and common credential patterns. These checks can miss private information, especially in images. Check the selected workspace and attachments before sending.
 
-**Quick web results** shows direct results for explicit web requests. **Other personal folders** allows direct local listings outside the workspace in Balanced and Autonomous. Turning off **Allow terminal and install requests** blocks both. These switches reset when opening a chat or changing workspace.
+**Quick web results** shows direct results for explicit web requests. **Other personal folders** allows direct local listings outside the workspace in Balanced and Autonomous. Turning off **Allow terminal and service requests** blocks commands and service changes. These switches reset when opening a chat or changing workspace.
 
-For use without a model, the optional shortcuts remain available. Use `/list`, `/find`, `/info`, `/read` and `/mkdir` with a workspace path or filename pattern, `/install` with a package, `/web` with search terms, or `/news` with an optional topic. Folder names in direct listings can refer to personal folders configured by your desktop. Use a leading `./` to insist on a workspace subfolder.
+For use without a model, the optional shortcuts remain available. Use `/list`, `/find`, `/info`, `/read` and `/mkdir` with a workspace path or filename pattern, `/web` with search terms, or `/news` with an optional topic. Folder names in direct listings can refer to personal folders configured by your desktop. Use a leading `./` to insist on a workspace subfolder.
 
 Chats save automatically as plain text JSON with user-only permissions in `~/.local/share/aliasaf-agent/chats/` by default. They include the workspace path, messages and displayed tool output, which can contain private information. Empty chats and unsent drafts are excluded. If saving fails, Agent keeps the changes in memory and offers a retry. Reopening a chat restores its saved workspace and keeps your approval level. If the folder is unavailable, choose another beside the model before sending.
 
@@ -143,13 +141,13 @@ Three families of tools let Agent work on the machine itself. None of them assum
 
 **Logs.** `logs` reads the system journal when this computer has one, otherwise `/var/log/syslog`, `/var/log/messages`, `/var/log/daemon.log` or `/var/log/kern.log`, whichever is readable. It returns the last 200 entries, filtered by plain words you or the model supply — never a pattern. Reading the log always needs approval, because logs can contain device names, addresses and user names.
 
-**Services.** Only where the probed init really is systemd. `service_status` runs `systemctl status` without elevation and reports what it says. `service_action` offers `start`, `stop` and `restart`, runs through the desktop authentication dialog, and then checks the state again before claiming success. A cancelled or refused authorisation is reported as cancelled, never as a change. Turning off **Allow terminal, install and service requests** removes the service change tool as well.
+**Services.** Only where the probed init really is systemd. `service_status` runs `systemctl status` without elevation and reports what it says. `service_action` offers `start`, `stop` and `restart`, runs through the desktop authentication dialog, and then checks the state again before claiming success. A cancelled or refused authorisation is reported as cancelled, never as a change. Turning off **Allow terminal and service requests** removes the service change tool as well.
 
 ## System facts and capabilities
 
 Agent reads the running machine when a request needs it and never from a stored assumption. `system_info` returns the distribution name and family, the package managers actually present, the processor architecture, the session and desktop, the elevation tool and whether the app runs in a container. Anything it cannot read is reported as unknown instead of being guessed.
 
-`system_info` also reports which shell confinement applies, which system log can be read and whether services can be controlled, so the model knows what this machine offers without guessing. Capabilities follow those facts. Every tool this machine can support is offered to the model, minus the switches you turned off and minus package operations when no supported package manager is present. The model chooses a tool; approvals and limits decide whether it runs. A request for advice or instructions no longer hides tools, but it raises the review bar, so a change needs your approval even in Autonomous. **Tools and approvals** shows the detected system at the top.
+`system_info` also reports which shell confinement applies, which system log can be read and whether services can be controlled, so the model knows what this machine offers without guessing. Capabilities follow those facts, and nothing else does: there is no per-distribution code path and no allowlist of supported systems. What the machine can do is what the model may use. Every tool this machine can support is offered to the model, minus the switches you turned off and minus package operations when no supported package manager is present. The model chooses a tool; approvals and limits decide whether it runs. A request for advice or instructions no longer hides tools, but it raises the review bar, so a change needs your approval even in Autonomous. **Tools and approvals** shows the detected system at the top.
 
 ## Permissions and limits
 
@@ -184,7 +182,7 @@ sudo apt install "./aliasaf-agent_$(cat VERSION)_all.deb"
 GTK_A11Y=none GSK_RENDERER=cairo timeout 60s xvfb-run -a dbus-run-session -- python3 smoke.py
 ```
 
-Run just one test with `python3 -m unittest -v test_attachments.AttachmentTests.test_pdf`. The GTK checks use the installed app with simulated model replies and a temporary chat directory. On public release branches, `python3 check_source.py` also reads the live project page and checks for its installation command and download link using a simulated model. `python3 check_sandbox.py` proves the reviewed shell is confined on a system that supports bubblewrap and reports when it cannot be. Pass `--require` to make an unsupported host an error. GitHub's Debian container installs bubblewrap but cannot create namespaces, so the workflow reports instead of failing. `python3 check_plans.py` exercises local package discovery and simulation on a fresh Debian 13 test system. It declines the example installations. The package comparison checks the rebuilt payload and control files against the release in `packages/`. Run it on a release checkout or after staging an updated package.
+Run just one test with `python3 -m unittest -v test_attachments.AttachmentTests.test_pdf`. The GTK checks use the installed app with simulated model replies and a temporary chat directory. On public release branches, `python3 check_source.py` also reads the live project page and checks for its installation command and download link using a simulated model. `python3 check_sandbox.py` proves the reviewed shell is confined on a system that supports bubblewrap and reports when it cannot be. Pass `--require` to make an unsupported host an error. GitHub's Debian container installs bubblewrap but cannot create namespaces, so the workflow reports instead of failing. The package comparison checks the rebuilt payload and control files against the release in `packages/`. Run it on a release checkout or after staging an updated package.
 
 ### Contributing
 

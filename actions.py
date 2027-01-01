@@ -6,7 +6,6 @@ from itertools import islice
 from pathlib import Path
 import re
 import os
-import packages
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener
 from xml.etree import ElementTree as ET
@@ -17,19 +16,14 @@ WEB = ('news', 'search')
 
 def refers_to_result(prompt):
     text = ' '.join(prompt.casefold().split()).strip('?! .')
-    return bool(packages.version_question(prompt) or re.search(
-        r"\b(?:this|that|it|these|them|those|the (?:first|second|third|last|results|headlines|list|output))\b",
-        text) or re.match(r'^(?:what|why|how many|which one|summari[sz]e|explain)$',text))
+    return bool(re.search(
+        r"\b(?:this|that|it|these|them|those|the (?:first|second|third|last|results|headlines|list|output))\b"
+        r"|\b(?:latest|installed|current) version\b",text)
+        or re.match(r'^(?:what|why|how many|which one|summari[sz]e|explain)$',text))
 
 
-def direct(prompt, previous_package=None, *, connected=False, quick_web=False):
+def direct(prompt, *, connected=False, quick_web=False):
     """Reserve local operations and explicit shortcuts. Let a connected model handle open questions."""
-    package = packages.parse_request(prompt, previous_package)
-    if package:
-        return package
-    if packages.version_question(prompt):
-        # A bare "what's the latest version?" is not a public search query.
-        return None
     text = ' '.join(prompt.split()).rstrip('?!.').replace('’',"'")
     name, _, arg = prompt.partition(' ')
     arg = arg.strip()

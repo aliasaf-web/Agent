@@ -130,7 +130,7 @@ def code_block(text,language):
 
 def message(title,text,cards=(),fetch=None):
     if title.endswith(' results') and title.removesuffix(' results') in (
-            'Search','News','Page','Read','Shell','List','Find','Info','Package Search'):
+            'Search','News','Page','Read','Shell','List','Find','Info'):
         kind = title.removesuffix(' results')
         caption = title
         if kind in ('News','Search'):

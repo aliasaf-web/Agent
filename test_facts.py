@@ -1,12 +1,10 @@
-"""Runtime facts and the software capability gate. No distribution is assumed."""
+"""Runtime facts. No distribution, manager or desktop is assumed."""
 from pathlib import Path
 import unittest
 from unittest.mock import patch
 
 import engine
 import facts
-import packages
-import software
 
 
 DEBIAN = '''PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
@@ -108,44 +106,6 @@ class Wording(unittest.TestCase):
         self.assertIn('Package managers: apt',text)
         self.assertIn('Elevation: pkexec',text)
         self.assertIn('none detected',facts.describe(info((),release='')))
-
-
-class Capability(unittest.TestCase):
-    def test_selection_is_by_presence(self):
-        self.assertTrue(software.available(info(('apt',))))
-        self.assertEqual(software.manager(info(('apt',))),'apt')
-        self.assertTrue(software.capabilities(info(('apt',)))['simulate'])
-        self.assertFalse(software.available(info(('dnf',))))
-        self.assertIsNone(software.manager(info(())))
-        self.assertEqual(software.capabilities(info(('dnf',))),{})
-
-    def test_unsupported_message_names_the_real_system(self):
-        message = software.unsupported(info(('dnf',)))
-        self.assertIn('cannot install software',message)
-        self.assertIn('DNF',message)
-        self.assertIn('APT',message)
-        self.assertIn('no package manager',software.unsupported(info(())))
-
-    def test_no_local_command_runs_without_a_manager(self):
-        with patch('software.available',return_value=False), patch('packages.subprocess') as run:
-            with self.assertRaises(ValueError) as caught:
-                packages.command([packages.APT,'--simulate','install','mpv'])
-            run.run.assert_not_called()
-        self.assertIn('cannot install software',str(caught.exception))
-
-    def test_instructions_match_the_manager(self):
-        with patch('software.available',return_value=False), \
-             patch('software.unsupported',return_value='NOT SUPPORTED'):
-            self.assertIn('NOT SUPPORTED',packages.instructions('mpv'))
-        with patch('software.available',return_value=True):
-            self.assertIn('sudo apt install mpv',packages.instructions('mpv'))
-
-    def test_engine_offers_install_tools_only_when_supported(self):
-        with patch('software.available',return_value=False):
-            names = engine.available()
-        self.assertFalse(set(packages.TOOLS) & set(names))
-        self.assertIn('shell',names)
-        self.assertIn('propose_install',engine.available())
 
 
 if __name__ == '__main__':

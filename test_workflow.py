@@ -72,8 +72,9 @@ class Workflow(unittest.TestCase):
         self.assertEqual(actions.direct('latest news',connected=True,quick_web=True)['action'],'news')
         self.assertEqual(actions.direct('/web example',connected=True)['action'],'search')
         self.assertEqual(actions.direct('show my downloads',connected=True)['action'],'list')
-        self.assertEqual(actions.direct('install chromium',connected=True)['action'],'install')
-        self.assertEqual(actions.direct('what version?','chromium',connected=True)['package'],'chromium')
+        # Installing is no longer a shortcut with its own path: the model decides.
+        self.assertIsNone(actions.direct('install chromium',connected=True))
+        self.assertIsNone(actions.direct('what version?',connected=True))
 
     @patch('engine.build_opener')
     def test_native_chain(self,op):
@@ -142,7 +143,7 @@ class Workflow(unittest.TestCase):
         self.approve.assert_not_called()
 
     def test_unsupported_native_calls(self):
-        for obj in [native(('install',dict(package='foo'))),
+        for obj in [native(('install',dict(package='foo'))),native(('propose_install',dict(package='foo'))),
                     native(('read',dict(path='notes',action='list'))),
                     native(('create',dict(path='a'))),native(('read',dict(path=123)))]:
             with self.assertRaises(toolkit.ToolError):

@@ -16,6 +16,11 @@
 - Recycle through the desktop wastebasket so a removal can be undone.
 - Read the local system log from the journal or a text log, whichever this machine has.
 - Check a service, and change one through the desktop authentication dialog.
+- Give the model the machine: one general command tool instead of a per-distribution installer.
+- Run `sudo` commands through the desktop authentication dialog instead of refusing them.
+- Install with whatever this computer actually uses, then keep going.
+- Remove the installer allowlist, the APT-only tools and their shortcuts.
+- Send the model back when it claims an action it never ran.
 
 ## 1.2.1 · 1 January 2027
 

@@ -49,7 +49,7 @@ def remember(history,answer,receipts,interrupted=False):
             evidence.append(dict(action=name,url=task['url'][:600]))
         elif name.startswith('mcp__'):
             evidence.append(dict(action=name,result=result[:200]))
-        elif name in ('package_status','system_info'):
+        elif name=='system_info':
             evidence.append(dict(action=name,result=result[:400]))
         elif 'path' in task:
             evidence.append(dict(action=name,path=task['path'][:400]))
@@ -95,6 +95,6 @@ def local_result(log,limit):
     if len(log)<2 or log[-2][0]!='You':
         return ''
     title,text = log[-1]
-    if title in ('Search','News','Read','Find','Info','Package','Mkdir') or title.startswith('Local · '):
+    if title in ('Search','News','Read','Find','Info','Mkdir') or title.startswith('Local · '):
         return (log[-2][1]+'\n'+title+'\n'+text)[:limit]
     return ''

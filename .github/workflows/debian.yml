@@ -33,8 +33,6 @@ jobs:
           GTK_A11Y=none GSK_RENDERER=cairo timeout 60s xvfb-run -a dbus-run-session -- python3 smoke.py
       - name: Verify the reviewed shell is confined when this runner allows it
         run: timeout 60s python3 check_sandbox.py
-      - name: Simulate requested software with the real local APT lists
-        run: timeout 90s python3 check_plans.py
       - name: Check the public installation page on release branches
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/') && github.event.repository.private == false
         run: timeout 45s python3 check_source.py

@@ -29,7 +29,8 @@ def build(argv,root,binary_path=None,unshare_cgroup=True):
     args += list(BASE)
     if unshare_cgroup:
         args += list(EXTRA)
-    args += ['--cap-drop','ALL','--clearenv','--setenv','PATH','/usr/bin:/bin','--setenv','HOME',root]
+    args += ['--cap-drop','ALL','--clearenv','--setenv','PATH',
+             '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin','--setenv','HOME',root]
     for name in ('USER','LANG','LC_ALL'):
         value = os.environ.get(name)
         if value and '\n' not in value and len(value)<=64:

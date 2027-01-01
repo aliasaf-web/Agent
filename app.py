@@ -22,11 +22,9 @@ import attachments
 import permissions
 import conversation
 import actions
-import packages
 import facts
 import logs
 import services
-import software
 import mcp
 import storage
 import providers as pv
@@ -47,7 +45,6 @@ class Agent(Adw.Application):
         self.job = None
         self.preparing = False
         self.step = ''
-        self.installing = False
         try:
             saved = json.loads(CONFIG.read_text())
             if not isinstance(saved,dict):
@@ -223,12 +220,6 @@ class Agent(Adw.Application):
         self.transcript = list(data['log'])
         for index,(title,text) in enumerate(self.transcript):
             self.render_message(title,text,index)
-        self.last_package = packages.restored_package(self.transcript)
-        if 'last_package' in data:
-            try:
-                self.last_package = packages.checked(data['last_package'])
-            except (ValueError,TypeError):
-                self.last_package = None
         self.last_direct = conversation.local_result(self.transcript,engine.LIMIT)
         self.previous = data.get('provider','')
         self.history = list(data.get('history',[]))
@@ -291,7 +282,6 @@ class Agent(Adw.Application):
         path = self.chats.update(self.active_chat,self.transcript,self.history,self.previous,self.root,items)
         if path is None:
             return
-        self.chats.records[path]['last_package'] = self.last_package or ''
         if path not in self.recent_rows:
             self.recent.prepend(self.make_row(path))
             self.select_chat(path)
@@ -402,16 +392,12 @@ class Agent(Adw.Application):
         system.add(Adw.ActionRow(title='System log',
             subtitle=('Readable: '+logs.source() if logs.available() else
                       'No readable system log was found, so the log tool is not offered.')))
-        if not software.available():
-            system.add(Adw.ActionRow(title='Install requests unavailable',
-                subtitle='Agent supports APT only and found '+(software.label() or 'no package manager')+
-                         '. Install software with your own package manager.'))
         box.append(system)
         group = Adw.PreferencesGroup(title='This conversation only')
         for key,title,detail in [
             ('local','Other personal folders','Allow local listings outside the workspace in Balanced and Autonomous. Results stay on this computer.'),
             ('web','Quick web results','Show direct search results and headlines for explicit requests without involving your model.'),
-            ('shell','Allow terminal, install and service requests','Turn off to block all three. Commands can work outside your folder.')]:
+            ('shell','Allow terminal and service requests','Turn off to block both. Commands can work outside your folder, and sudo asks for your password.')]:
             toggle = Adw.SwitchRow(title=title,subtitle=detail,active=self.policy[key])
             toggle.connect('notify::active',lambda w,_,k=key:self.policy.update({k:w.get_active()}))
             group.add(toggle)
@@ -447,7 +433,6 @@ class Agent(Adw.Application):
         self.transcript = []
         self.copy_chat.set_sensitive(False)
         self.last_direct = ''
-        self.last_package = None
         self.policy = dict(local=False,web=False,shell=True)
         self.history = []
         self.status.set_label('')
@@ -508,9 +493,6 @@ class Agent(Adw.Application):
         GLib.timeout_add(60,reveal)
 
     def closing(self,*_):
-        if self.installing:
-            self.status.set_label('Waiting for Debian to finish. You can dismiss the authentication dialog.')
-            return True
         if not self.flush_chats():
             dialog = Adw.AlertDialog.new('Close with unsaved chats?',
                 'Recent changes could not be saved on this computer. Keep Agent open to retry.')
@@ -520,7 +502,7 @@ class Agent(Adw.Application):
             dialog.set_close_response('stay')
             dialog.set_response_appearance('close',Adw.ResponseAppearance.DESTRUCTIVE)
             def respond(_,response):
-                if response=='close' and not self.installing:
+                if response=='close':
                     self.stop_job()
                     self.win.destroy()
             dialog.connect('response',respond)
@@ -546,11 +528,9 @@ class Agent(Adw.Application):
     def activity(self,action):
         names = dict(list='Listing files…',read='Reading file…',find='Finding files…',
                      info='Checking file details…',mkdir='Creating folder…',create='Creating file…',
-                     install='Waiting for Debian to install and verify the package…',
-                     installed='Checking package status…',latest='Checking local APT lists…',context='Thinking…',
+                     context='Thinking…',
                      attached='Checking attached item…',
                      page='Reading web page…',edit='Updating and verifying the file…',system_info='Checking system details…',
-                     package_status='Checking package status…',package_search='Checking local software options…',
                      shell='Running command…',news='Fetching headlines…',search='Searching the web…',
                      move='Moving and verifying…',copy='Copying and verifying…',
                      trash='Recycling and verifying…',logs='Reading the system log…',
@@ -561,21 +541,13 @@ class Agent(Adw.Application):
         if self.job is not job:
             return
         action = task['action']
-        if action in ('shell','install','service_action') and not self.policy['shell']:
-            self.add('Terminal disabled','Enable terminal, install and service requests in Tools and approvals.')
+        if action in ('shell','service_action') and not self.policy['shell']:
+            self.add('Terminal disabled','Enable terminal and service requests in Tools and approvals.')
             decision.append(False)
             return
         notice = 'No data goes to the model.' if direct else 'Results go to '+str(urlsplit(base).hostname)+'.'
         if action == 'shell':
             notice = 'Runs with your full permissions, including outside this folder. '+notice
-        elif action=='install':
-            notice = ('Install from your configured APT sources? Debian may ask for authentication. '
-                      'Use only the system dialog for your password. The installation stays local.')
-        elif action=='installed':
-            notice = 'Check Debian package status locally. No data goes to the model.'
-        elif action=='latest':
-            notice = ('Compare the installed version with your local APT lists. '
-                      'Nothing will be installed or sent to the model.')
         elif action=='edit':
             notice = 'Review the removed (−) and added (+) lines. The saved file will be checked. '+notice
         elif action=='context':
@@ -606,10 +578,9 @@ class Agent(Adw.Application):
                       ' anything you can. ')+notice
         names = dict(list='List folder',read='Read file',find='Find files',info='Show details',
                      mkdir='Create folder',create='Create file',shell='Run command',
-                     install='Install '+task.get('package',''),installed='Check installation',
-                     latest='Check for updates',context='Share previous result',
+                     context='Share previous result',
                      page='Read this web page',edit='Apply this file change',system_info='Check system details',
-                     package_status='Check package and updates',package_search='Check local software',attached='Inspect attached item',
+                     attached='Inspect attached item',
                      news='Get headlines',search='Search the web',sensitive='Share sensitive text',
                      move='Move this item',copy='Copy this item',trash='Recycle this item',
                      logs='Read the system log',service_status='Check this service',
@@ -617,7 +588,7 @@ class Agent(Adw.Application):
         reason = task.get('reason','')
         heading = names[action] if action in names else mcp.describe(action)
         dialog = Adw.AlertDialog.new(heading+'?',(reason+'\n\n' if reason else '')+notice)
-        if action in ('context','install','attached','sensitive','move','copy','trash','service_action'):
+        if action in ('context','attached','sensitive','move','copy','trash','service_action'):
             preview = task['preview']
         elif action=='service_status':
             preview = task['name']
@@ -628,16 +599,14 @@ class Agent(Adw.Application):
             preview = 'Operating system name, version and CPU architecture'
         elif action=='edit':
             preview = str((root/task['path']).resolve())+'\n\n'+task['preview']
-        elif action=='package_search':
-            preview = 'Search local package names and descriptions for “'+task['query']+'”.'
-        elif action in ('installed','latest','package_status'):
-            preview = task['package']
         elif action=='page':
             preview = task['url']
         elif action in actions.WEB:
             preview = task['query'] or 'Top headlines'
         elif action=='shell':
             preview = str(root)+'\n\n'+json.dumps(task['command'],ensure_ascii=True)
+            if engine.elevated(task['command']):
+                preview += '\n\nRuns as administrator. The desktop will ask for your password.'
         elif action.startswith(mcp.PREFIX):
             preview = mcp.task_preview(task)
         else:
@@ -651,20 +620,17 @@ class Agent(Adw.Application):
         box.set_child(label(preview,'monospace'))
         dialog.set_extra_child(box)
         dialog.add_response('cancel','Cancel')
-        dialog.add_response('allow',{'install':'Install','trash':'Recycle',
+        dialog.add_response('allow',{'trash':'Recycle',
                                       'service_action':'Change service'}.get(action,'Allow once'))
         dialog.set_close_response('cancel')
         dialog.set_default_response('cancel')
-        if action in ('shell','create','edit','mkdir','install','trash','service_action'):
+        if action in ('shell','create','edit','mkdir','trash','service_action'):
             dialog.set_response_appearance('allow',Adw.ResponseAppearance.DESTRUCTIVE)
         def answered(widget,response):
             if self.job is not job or job.is_set() or decision:
                 return
             if response=='allow':
                 self.activity(action)
-                if action=='install':
-                    self.installing = True
-                    self.entry.button.set_sensitive(False)
             decision.append(response=='allow')
         self.status.set_label(self.step+'Waiting for approval…')
         dialog.connect('response',answered)
@@ -722,8 +688,6 @@ class Agent(Adw.Application):
         threading.Thread(target=worker,daemon=True).start()
 
     def send(self,*_,share_with=None,bundle=None):
-        if self.installing:
-            return
         if self.job:
             self.stop_job()
             self.busy(False)
@@ -747,17 +711,7 @@ class Agent(Adw.Application):
         base = ''
         try:
             connected = self.catalog.valid(self.catalog.active)
-            task = None if items else actions.direct(prompt,self.last_package,connected=connected,quick_web=self.policy['web'])
-            topic = task.get('package') if task else None
-            # Advice belongs to the conversation. Keep the subject for a later
-            # explicit request to install it, without installing anything now.
-            if connected and task and task['action']=='instructions':
-                task = None
-            if (connected and task and task['action']=='clarify' and self.history
-                    and packages.refers_to_choice(prompt)):
-                task = None
-            if not items and not task and not self.history and not self.last_direct and packages.version_question(prompt):
-                task = dict(action='clarify_version')
+            task = None if items else actions.direct(prompt,connected=connected,quick_web=self.policy['web'])
             if task:
                 task,root = actions.target(task,self.root,self.places)
                 if 'path' in task:
@@ -795,31 +749,17 @@ class Agent(Adw.Application):
             # Checkpoint the turn before any tool runs. Direct results stay local.
             self.previous = pv.identity(provider)
             self.history = conversation.remember(saved_turn,'No final answer yet.',[],interrupted=True)
-        self.last_package = topic
         self.add('You',message,items)
-        if task and task['action'] in ('instructions','clarify','clarify_version'):
-            self.last_direct = ''
-            if task['action']=='instructions':
-                self.add('Agent',packages.instructions(task['package']))
-            elif task['action']=='clarify_version':
-                self.add('Agent','Which app or package do you mean?')
-            else:
-                self.add('Agent','Which Debian package do you mean? For example, “install chromium”.')
-            self.status.set_label('')
-            return
         private = self.last_direct if not task and not items else ''
         if task or items:
             self.last_direct = ''
         receipts = []
         declined = False
-        chosen = ''
         tools = engine.available(bool(private),self.policy['shell'],folders=bool(bundle and bundle.folders),
                                  request=prompt,attachments=bool(items))
         preferences = self.catalog.preferences
         self.job = job = threading.Event()
         self.busy(True)
-        if task and task['action']=='install':
-            self.status.set_label('Checking package status and dependencies…')
         budget = self.catalog.action_budget
         policy = permissions.Policy(self.catalog.approval_mode,self.root,self.policy,
                                     private=bool(items),advice=engine.advice(prompt))
@@ -839,7 +779,7 @@ class Agent(Adw.Application):
             if not direct and conversation.repeat_change(prior,task):
                 reason = 'A similar change already finished before the interruption. Check before repeating it.'
             action = task['action']
-            if not reason and action!='install':
+            if not reason:
                 def working():
                     if self.job is job:
                         self.activity(action)
@@ -863,16 +803,14 @@ class Agent(Adw.Application):
             def update():
                 if self.job is job:
                     heading = title
-                    if not direct and title in ('Search','News','Page','Read','Shell','List','Find','Info','Package Search'):
+                    if not direct and title in ('Search','News','Page','Read','Shell','List','Find','Info'):
                         if not engine.result_failed(title.lower(),text):
                             heading += ' results'
-                    if chosen:
-                        self.last_package = chosen
                     if not direct:
                         self.history = conversation.remember(saved_turn,conversation.summary(completed),
                                                              completed,interrupted=True)
                     self.add(heading,text)
-                    if direct or chosen:
+                    if direct:
                         self.last_direct = conversation.local_result(self.transcript,engine.LIMIT)
                     else:
                         self.status.set_label(self.step+'Thinking…')
@@ -887,39 +825,19 @@ class Agent(Adw.Application):
                         note = 'Approval declined. Do not retry the declined step. '+conversation.summary(receipts)
                     self.history = conversation.remember(saved_turn,note,receipts,interrupted=interrupted)
                     self.autosave()
-                    if not chosen:
-                        self.last_direct = ''
+                    self.last_direct = ''
                     runtime.event('request','denied' if declined else 'interrupted' if interrupted else 'success')
-                self.installing = False
                 self.job = None
                 self.busy(False)
 
-        def install(choice):
-            if job.is_set():
-                return
-            try:
-                result = packages.install(choice,approve,job)
-            except (OSError,ValueError,subprocess.TimeoutExpired) as exc:
-                result = engine.failure(exc,root)
-            runtime.event('install','success' if ('already installed' in result or
-                          result.startswith('Installed and verified')) else
-                          ('cancelled' if 'cancelled' in result else 'failed'))
-            show('Package',result)
-
         def worker():
-            nonlocal chosen
             answer = None
             try:
                 if direct:
-                    if task['action']=='install':
-                        install(task['package'])
-                        return
                     if not approve(task) or job.is_set():
                         show('Agent','Action cancelled.')
                         return
-                    if task['action'] in ('installed','latest'):
-                        show('Package',packages.status(task['package'],latest=task['action']=='latest'))
-                    elif task['action']=='list':
+                    if task['action']=='list':
                         path = actions.local_folder(task,root)
                         show('Local · '+str(path),actions.listing(path))
                     else:
@@ -932,16 +850,7 @@ class Agent(Adw.Application):
                     outcome = engine.run(session,history,root,approve,show,job,preferences=preferences,
                                          private=private,receipts=receipts,names=tools,bundle=bundle,
                                          budget=budget,progress=progress)
-                    if isinstance(outcome,packages.Proposal):
-                        if 'propose_install' not in tools or not self.policy['shell'] or job.is_set():
-                            return
-                        chosen = outcome.package
-                        install(outcome)
-                        # Never send raw installer status or dependency changes to the provider.
-                        answer = ('Proposed '+chosen+'. Installation results are local. '
-                                  'Check package status before making any claim about the outcome.')
-                    else:
-                        answer = outcome
+                    answer = outcome
             except HTTPError as e:
                 runtime.event(task['action'] if direct else 'provider','failed')
                 if direct:
