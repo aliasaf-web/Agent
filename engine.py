@@ -251,7 +251,9 @@ def perform(task, root, stop,automatic=False):
     if action=='page':
         return webpage.read(task['url'],stop)
     if action=='system_info':
-        return facts.describe()+'\nShell sandbox: '+(sandbox.name() or 'none detected')
+        return (facts.describe()+'\nShell sandbox: '+(sandbox.name() or 'none detected')+
+                ' · system log: '+(logs.source() or 'none detected')+
+                ' · services: '+('systemd' if services.available() else 'none detected'))
     if action=='package_search':
         return packages.search(task['query'])
     if action=='package_status':

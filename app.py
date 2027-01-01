@@ -651,7 +651,8 @@ class Agent(Adw.Application):
         box.set_child(label(preview,'monospace'))
         dialog.set_extra_child(box)
         dialog.add_response('cancel','Cancel')
-        dialog.add_response('allow','Install' if action=='install' else 'Allow once')
+        dialog.add_response('allow',{'install':'Install','trash':'Recycle',
+                                      'service_action':'Change service'}.get(action,'Allow once'))
         dialog.set_close_response('cancel')
         dialog.set_default_response('cancel')
         if action in ('shell','create','edit','mkdir','install','trash','service_action'):
