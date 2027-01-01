@@ -27,7 +27,7 @@ jobs:
       - name: Upgrade and exercise the installed app
         run: |
           set -eu
-          apt-get install -y ./packages/aliasaf-agent_1.2.0_all.deb
+          apt-get install -y ./packages/aliasaf-agent_1.3.0_all.deb
           apt-get install -y ./*.deb
           test "$(aliasaf-agent --version)" = "Agent $(cat VERSION)"
           # Report the tail of a failure as an annotation: the job log is not

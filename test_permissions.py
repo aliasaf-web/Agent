@@ -22,6 +22,11 @@ class PermissionTests(unittest.TestCase):
         self.note = self.root/'note.txt'
         self.note.write_text('ordinary text')
 
+    def confined(self,works):
+        """Pretend this computer can (or cannot) run a command where nothing is writable."""
+        return patch.multiple(pm.sandbox,enabled=Mock(return_value=works),
+                              readonly=Mock(return_value=works))
+
     def allow(self,mode,action,**fields):
         return pm.Policy(mode,self.root,self.config).automatic(dict(action=action,**fields),False,self.root)
 
@@ -45,7 +50,10 @@ class PermissionTests(unittest.TestCase):
             self.assertEqual(self.allow(mode,'page',url='https://example.org/latest'),common)
             self.assertEqual(self.allow(mode,'attached',preview=str(self.note)),common)
             self.assertEqual(self.allow(mode,'edit',path='note.txt',new='Hello'),mode=='autonomous')
-            self.assertEqual(self.allow(mode,'shell',command='pwd'),mode=='autonomous')
+            with self.confined(True):
+                self.assertEqual(self.allow(mode,'shell',command='ls',write='false'),common)
+                self.assertEqual(self.allow(mode,'shell',command='rm a',write='true'),
+                                 mode=='autonomous')
             for action in ('install','delete','context','sensitive','other'):
                 self.assertFalse(self.allow(mode,action))
 
@@ -71,15 +79,43 @@ class PermissionTests(unittest.TestCase):
         self.assertFalse(self.allow('balanced','search',query='find user@example.org'))
         self.assertFalse(self.allow('balanced','page',url='https://example.org/?token=abc1234'))
 
-    def test_commands_require_review_by_default(self):
-        for command in ('pwd','date','uname -m','echo hello','python3 --version'):
-            self.assertTrue(self.allow('autonomous','shell',command=command))
-            self.assertFalse(self.allow('balanced','shell',command=command))
-        for command in ('ls','ls -lh','whoami','uname -a','rm notes','ls; rm notes','pwd && rm notes','pwd\nrm notes','python3 app.py',
-                        'ls >a','echo $(id)','echo x | sh','apt install anything','sh -c pwd','cat ~/.env'):
-            self.assertFalse(self.allow('autonomous','shell',command=command),command)
+    def test_only_a_change_needs_review(self):
+        """A command that cannot write needs no approval, whatever it is called."""
+        reads = ('ls','ls -lh','whoami','uname -a','cat notes','apt list --installed',
+                 'journalctl -n 20','flatpak list','pakku -Q','abc-unknown-tool --help')
+        for command in reads:
+            with self.confined(True):
+                self.assertTrue(self.allow('balanced','shell',command=command,write='false'),command)
+                self.assertTrue(self.allow('autonomous','shell',command=command,write='false'),command)
+                self.assertFalse(self.allow('ask','shell',command=command,write='false'),command)
+        for command in ('rm notes','python3 app.py','apt install anything','sh -c pwd',
+                        'ls >a','echo x | sh','tar xf a.tar'):
+            with self.confined(True):
+                self.assertFalse(self.allow('balanced','shell',command=command,write='true'),command)
+                self.assertTrue(self.allow('autonomous','shell',command=command,write='true'),command)
+
+    def test_what_was_not_called_a_read_is_a_change(self):
+        with self.confined(True):
+            for mode in ('balanced','autonomous'):
+                self.assertEqual(self.allow(mode,'shell',command='ls'),
+                                 mode=='autonomous')
+
+    def test_a_read_that_cannot_be_confined_still_asks(self):
+        with self.confined(False):
+            for mode in pm.MODES:
+                self.assertFalse(self.allow(mode,'shell',command='ls',write='false'))
+            self.assertTrue(self.allow('autonomous','shell',command='rm a',write='true'))
+
+    def test_root_always_asks(self):
+        for mode in pm.MODES:
+            for command in ('sudo apt install mpv','pkexec dnf install mpv','doas apk add mpv'):
+                self.assertFalse(self.allow(mode,'shell',command=command,write='true'),command)
+
+    def test_the_shell_switch_still_turns_changes_off(self):
         self.config['shell'] = False
-        self.assertFalse(self.allow('autonomous','shell',command='pwd'))
+        with self.confined(True):
+            self.assertFalse(self.allow('autonomous','shell',command='rm a',write='true'))
+            self.assertTrue(self.allow('autonomous','shell',command='ls',write='false'))
 
     def test_hidden_entries_in_automatic_results(self):
         (self.root/'.ssh').mkdir()

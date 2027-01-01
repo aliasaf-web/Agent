@@ -547,7 +547,14 @@ class Agent(Adw.Application):
             return
         notice = 'No data goes to the model.' if direct else 'Results go to '+str(urlsplit(base).hostname)+'.'
         if action == 'shell':
-            notice = 'Runs with your full permissions, including outside this folder. '+notice
+            if engine.elevated(task.get('command','')):
+                notice = ('Runs as administrator. The desktop will ask for your password, and nothing'
+                          ' confines this command. ')
+            elif permissions.changes(task):
+                notice = ('This command can create or change files with your permissions. ')
+            else:
+                notice = ('This computer cannot confine a read-only command, so it could change files. ')
+            notice += 'It can also reach the network. '+notice
         elif action=='edit':
             notice = 'Review the removed (−) and added (+) lines. The saved file will be checked. '+notice
         elif action=='context':

@@ -3,12 +3,14 @@ from pathlib import Path
 import re
 from urllib.parse import unquote
 
+import sandbox
+
 MODES = ('ask','balanced','autonomous')
 LABELS = ('Ask always','Balanced','Autonomous')
 DESCRIPTIONS = (
     'Review each tool request. Files and images you attach are sent when you press Send.',
-    'Allow public research, ordinary reads and creating new files in the workspace. Review edits and terminal commands.',
-    'Also allow edits to ordinary workspace files and routine terminal checks. Complex or potentially destructive commands still need review.',
+    'Allow public research, ordinary reads and creating new files in the workspace. Review edits and terminal commands that change files.',
+    'Also allow edits to ordinary workspace files and terminal commands that change files. Administrator commands and always-reviewed actions still ask.',
 )
 # Distinguish an automatic read from one the user explicitly approved.
 AUTO = object()
@@ -36,12 +38,8 @@ SECRET = re.compile(
     r'\b(?:sk-[a-z0-9_-]{16,}|gh[pousr]_[a-z0-9]{15,}|github_pat_[a-z0-9_]{16,}|AIza[\w-]{24,})|'
     r'(?:password|passwd|private[_ -]?key|api[_ -]?key|access[_ -]?token|secret|token|signature)'
     r'["\x27]?\s*[:=]\s*["\x27]?[^\s"\x27]{4,}',re.I)
-# Closed set. Free-form shell, scripts, shell operators and arguments that name
-# arbitrary files can bypass file permissions and must remain reviewable.
-CHECK_COMMAND = re.compile(
-    r'(?:pwd|date|uptime|nproc|arch|uname(?: -[srvmo]+)?|'
-    r'free(?: -[hkm]+)?|(?:python3|git|bash|ls|gcc|node) --version|'
-    r'echo [a-zA-Z0-9 .,_:-]{1,120})')
+# Asking for root is the one shape we must recognise: it is never silent.
+ADMIN = re.compile(r'\b(?:sudo|pkexec|doas)\b')
 
 
 def sensitive_name(name):
@@ -83,6 +81,21 @@ def risk(action):
     return RISK.get(action,'privileged')
 
 
+def changes(task):
+    """True unless the model explicitly said this command only reads."""
+    return str(task.get('write','')).strip().casefold() not in ('false','no','off','0','read')
+
+
+def risk_of(task):
+    """What this particular request can do, not what its tool could do."""
+    action = task.get('action')
+    if action=='shell':
+        if ADMIN.search(str(task.get('command',''))):
+            return 'privileged'
+        return 'write' if changes(task) else 'read'
+    return risk(action)
+
+
 class Policy:
     """One decision per action. An empty reason permits automatic execution."""
     def __init__(self,mode,workspace,settings,private=False,advice=False):
@@ -101,7 +114,7 @@ class Policy:
         reason = self.basis(task,direct,root)
         if not self.advice or self.mode not in ('balanced','autonomous'):
             return reason
-        if risk(task['action']) not in ('write','privileged'):
+        if risk_of(task) not in ('write','privileged'):
             return reason
         return reason or ADVICE_REASON
 
@@ -130,10 +143,19 @@ class Policy:
         if self.web_seen and not direct:
             return 'This step would use local tools after reading external content.'
         if action=='shell':
-            if self.mode!='autonomous' or not self.settings['shell']:
-                return 'Your settings require review for terminal commands.'
-            if not CHECK_COMMAND.fullmatch(task['command']) or sensitive_text(task['command']):
-                return 'This command goes beyond the routine checks allowed automatically.'
+            command = str(task.get('command',''))
+            if ADMIN.search(command):
+                return 'An administrator command can change this computer, so it is always reviewed.'
+            if not changes(task):
+                if sandbox.enabled() and sandbox.readonly():
+                    # Nothing is writable, so the kernel rules out a change here.
+                    return ''
+                return ('This command claims to read, but this computer cannot confine it,'
+                        ' so it could still change files.')
+            if not self.settings['shell']:
+                return 'Terminal requests are turned off in Tools and approvals.'
+            if self.mode!='autonomous':
+                return 'This command can change files, so Balanced asks first.'
             return path_reason(root)
         if action=='attached':
             return path_reason(Path(task['preview']))

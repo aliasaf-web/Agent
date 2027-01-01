@@ -187,23 +187,31 @@ def elevate_prompt():
     return ''
 
 
-def shell_command(command, root):
-    """The exact process and limits for one reviewed command. Pure, so it can be tested."""
+def shell_command(command, root, write=True):
+    """The exact process and limits for one command. Pure, so it can be tested.
+
+    Returns the arguments, whether they are confined, the time budget, whether a
+    password prompt is involved, and whether the run is locked read-only.
+    """
     rest = elevated(command)
     ask = elevate_prompt()
     if rest and ask:
         # sudo cannot ask a windowed app for a password, polkit can.
-        return [ask,'--disable-internal-agent','/bin/sh','-c',rest], False, ADMIN_TIMEOUT, True
+        return [ask,'--disable-internal-agent','/bin/sh','-c',rest], False, ADMIN_TIMEOUT, True, False
     direct = ['/bin/sh','-c',command]
     # A command that raises polkit itself needs the session bus, which the sandbox cannot provide.
-    wrapper = None if (rest or BUS.search(command)) else sandbox.wrap(direct,root)
-    return (wrapper or direct), wrapper is not None, 30, bool(rest)
+    if rest or BUS.search(command):
+        # sudo and polkit both need the session; a sandboxed run has no terminal.
+        return direct, False, 30, bool(rest), False
+    locked = not write and sandbox.readonly()
+    wrapper = sandbox.wrap(direct,root,read_only=locked)
+    return (wrapper or direct), wrapper is not None, 30, bool(rest), locked
 
 
-def shell(command, root, stop):
+def shell(command, root, stop, write=True):
     env = {k:os.environ[k] for k in ('HOME','LANG','USER') if k in os.environ}
     env['PATH'] = PATH
-    args, confined, budget, asked = shell_command(command,root)
+    args, confined, budget, asked, locked = shell_command(command,root,write)
     ask = args[0] if asked else ''
     rest = elevated(command)
     with subprocess.Popen(args, cwd=root, env=env,
@@ -237,7 +245,10 @@ def shell(command, root, stop):
                 text += ('\nThe administrator prompt was dismissed or unavailable,'
                          ' so the command did not run as root.')
             if confined and proc.returncode:
-                text += ('\nRan in a sandbox: the system is read-only and only the workspace and a'
+                text += ('\nNothing could be written: this command ran read-only, with only a private'
+                         ' /tmp. A command that changes files must set write to true.'
+                         if locked else
+                         '\nRan in a sandbox: the system is read-only and only the workspace and a'
                          ' private /tmp are writable. Some commands need an unconfined run.')
             return text
         finally:
@@ -293,7 +304,8 @@ def perform(task, root, stop,automatic=False):
     if action == 'news':
         return actions.news(task['query'])
     if action == 'shell':
-        return redact_paths(shell(task['command'],root,stop),root)
+        return redact_paths(shell(task['command'],root,stop,
+                                  write=permissions.changes(task)),root)
     if action == 'logs':
         return logs.read(task.get('query',''),stop)
     if action == 'service_status':

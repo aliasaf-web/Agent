@@ -21,6 +21,9 @@
 - Install with whatever this computer actually uses, then keep going.
 - Remove the installer allowlist, the APT-only tools and their shortcuts.
 - Send the model back when it claims an action it never ran.
+- Decide shell review by what a command can change, not by its name: a command that runs where nothing is writable needs no approval, and one that changes files or asks for root does.
+- Prove a read-only run really cannot write before trusting it, and ask when this computer cannot prove it.
+- Tell the dialog whether the command changes files or runs as administrator.
 
 ## 1.2.1 · 1 January 2027
 

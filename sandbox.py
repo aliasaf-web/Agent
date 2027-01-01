@@ -1,4 +1,8 @@
-"""Run a reviewed command inside the smallest filesystem it needs."""
+"""Run a command inside the smallest filesystem it needs.
+
+A command that only reads can run where nothing is writable: the kernel then
+proves it cannot change this computer, which is what lets it skip review.
+"""
 import os
 from pathlib import Path
 import shutil
@@ -11,6 +15,8 @@ RO = ('/usr','/bin','/sbin','/lib','/lib64','/lib32','/libx32','/etc')
 BASE = ('--die-with-parent','--new-session','--unshare-pid','--unshare-ipc','--unshare-uts')
 EXTRA = ('--unshare-cgroup-try',)
 SELF_TEST = ('/bin/true',)
+# Must fail to write when the workspace is mounted read-only.
+RO_TEST = ('/bin/sh','-c','touch .probe 2>/dev/null && exit 9; exit 0')
 OFF = ('0','off','no','false')
 _state = {}
 
@@ -22,7 +28,7 @@ def binary():
         return None
 
 
-def build(argv,root,binary_path=None,unshare_cgroup=True):
+def build(argv,root,binary_path=None,unshare_cgroup=True,read_only=False):
     """The exact process we would start. Pure, so the shape can be tested."""
     root = str(Path(root).resolve())
     args = [binary_path or binary() or BWRAP]
@@ -42,7 +48,7 @@ def build(argv,root,binary_path=None,unshare_cgroup=True):
         except OSError:
             continue
     args += ['--proc','/proc','--dev','/dev','--tmpfs','/tmp',
-             '--bind',root,root,'--chdir',root,'--']
+             '--ro-bind' if read_only else '--bind',root,root,'--chdir',root,'--']
     return args+list(argv)
 
 
@@ -64,6 +70,25 @@ def verify():
             _state['cgroup'] = unshare
             return 'bubblewrap' if unshare else 'bubblewrap without cgroup isolation'
     return ''
+
+
+def readonly():
+    """Prove once that a read-only run really cannot write on this machine."""
+    if 'readonly' not in _state:
+        _state['readonly'] = False
+        path = binary()
+        if path and available():
+            with tempfile.TemporaryDirectory() as folder:
+                try:
+                    result = subprocess.run(
+                        build(list(RO_TEST),folder,path,_state.get('cgroup',True),True),
+                        stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,timeout=10,cwd='/',
+                        env={'PATH':'/usr/bin:/bin'})
+                    _state['readonly'] = result.returncode==0
+                except (OSError,subprocess.SubprocessError):
+                    _state['readonly'] = False
+    return _state['readonly']
 
 
 def name():
@@ -88,8 +113,8 @@ def reset():
     _state.clear()
 
 
-def wrap(argv,root):
+def wrap(argv,root,read_only=False):
     """Prefix a command with the sandbox, or return None to run it directly."""
     if not enabled():
         return None
-    return build(argv,root,binary(),_state.get('cgroup',True))
+    return build(argv,root,binary(),_state.get('cgroup',True),read_only)

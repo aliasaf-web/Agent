@@ -29,6 +29,39 @@ class Shape(unittest.TestCase):
         self.assertNotIn('--unshare-net',args)
         self.assertIn('--unshare-pid',args)
 
+    def test_a_read_only_run_cannot_write_the_workspace(self):
+        writable = sandbox.build(['/bin/true'],'/tmp',binary_path='/usr/bin/bwrap')
+        locked = sandbox.build(['/bin/true'],'/tmp',binary_path='/usr/bin/bwrap',read_only=True)
+        self.assertIn(['/tmp','/tmp'],pairs(writable,'--bind'))
+        self.assertNotIn(['/tmp','/tmp'],pairs(locked,'--bind'))
+        self.assertIn(['/tmp','/tmp'],pairs(locked,'--ro-bind'))
+        self.assertEqual(locked[-1],'/bin/true')
+
+    def test_the_read_only_probe_must_fail_to_write(self):
+        sandbox.reset()
+        self.addCleanup(sandbox.reset)
+        cases = [(Mock(returncode=0),True),(Mock(returncode=9),False)]
+        for probe,expected in cases:
+            with self.subTest(returncode=probe.returncode):
+                sandbox.reset()
+                with patch('sandbox.binary',return_value='/usr/bin/bwrap'), \
+                     patch('sandbox.subprocess.run',
+                           side_effect=[Mock(returncode=0),probe]) as run:
+                    self.assertIs(sandbox.readonly(),expected)
+                    self.assertIs(sandbox.readonly(),expected)
+                    self.assertEqual(run.call_count,2)
+                    probed = run.call_args.args[0]
+                    workspace = probed[probed.index('--chdir')+1]
+                    self.assertIn([workspace,workspace],pairs(probed,'--ro-bind'))
+                    self.assertNotIn([workspace,workspace],pairs(probed,'--bind'))
+
+    def test_no_probe_without_a_sandbox(self):
+        sandbox.reset()
+        self.addCleanup(sandbox.reset)
+        with patch('sandbox.binary',return_value=None):
+            self.assertFalse(sandbox.readonly())
+        self.assertFalse(sandbox.readonly())
+
     def test_missing_binary_means_no_sandbox(self):
         sandbox.reset()
         self.addCleanup(sandbox.reset)
@@ -81,7 +114,7 @@ class Shell(unittest.TestCase):
         self.stop = threading.Event()
 
     def test_wrapped_arguments_are_used(self):
-        def wrap(argv,root):
+        def wrap(argv,root,read_only=False):
             return ['/usr/bin/env','INSIDE_SANDBOX=1']+list(argv)
         with patch.object(sandbox,'wrap',side_effect=wrap) as called:
             result = engine.shell('printf %s "$INSIDE_SANDBOX"',self.root,self.stop)

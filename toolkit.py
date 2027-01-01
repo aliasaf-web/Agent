@@ -22,9 +22,12 @@ SPECS = {
     'edit': ('Replace one unique passage of an existing text file. Read the file first.',
              {'path':'Relative file path','old':'Exact original passage','new':'Replacement text'}),
     'system_info': ('Identify the local system only when relevant to the request.', {}),
-    'shell': ('Run a terminal command on this computer. Start it with sudo when it needs administrator rights:'
-              ' the user approves every command and the desktop asks for the password.',
-              {'command':'Command to review'}),
+    'shell': ('Run a terminal command on this computer. Set write to false when the command only reads:'
+              ' it then runs where nothing can be written, so it needs no approval. Set write to true when'
+              ' it creates or changes files. Start it with sudo when it needs administrator rights.'
+              ' A sudo line asks the user and the desktop asks for the password.',
+              {'command':'Command to review',
+               'write':'"false" when it only reads, "true" when it changes files'}),
     'move': ('Move or rename one file or folder in the workspace.',
              {'path':'Current relative path','to':'New relative path'}),
     'copy': ('Copy one file or folder in the workspace. The original stays where it is.',

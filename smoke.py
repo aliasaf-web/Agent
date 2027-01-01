@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,'/usr/share/aliasaf-agent')
 import app
+import sandbox
 import toolkit
 from gi.repository import Gio
 from test_attachments import png, pdf
@@ -262,7 +263,64 @@ with tempfile.TemporaryDirectory() as tmp:
     exchange('Revise hello.txt', [call('read',path='hello.txt'),
              call('edit',path='hello.txt',old='Hi',new='Hello'),'Updated.'])
     assert (Path(tmp)/'hello.txt').read_text()=='Hello'
-    exchange('Run pwd',[call('shell',command='pwd'),'Checked.'])
+    # A command that only reads needs no approval once this machine proves it
+    # cannot write; where that cannot be proven the app asks instead. It is
+    # never refused, and no command name is treated as special.
+    for mode,confine,ask in ((1,True,False),(1,False,True),(2,True,False)):
+        set_mode(mode)
+        agent.clear()
+        with patch.object(sandbox,'enabled',return_value=confine), \
+             patch.object(sandbox,'readonly',return_value=confine), \
+             patch.object(app.engine,'chat',
+                          side_effect=iter([call('shell',command='abc-tool --list',
+                                                 write='false'),'Checked.'])), \
+             patch.object(app.engine,'shell',return_value='Exit 0\ninstalled') as run:
+            agent.entry.set_text('what is installed on this computer')
+            agent.send()
+            seen = []
+            while agent.job:
+                context.iteration(True)
+                dialog = agent.win.get_visible_dialog()
+                if not dialog:
+                    continue
+                seen.append(dialog.get_heading())
+                dialog.emit('response','allow')
+                dialog.force_close()
+        assert ('Run command?' in seen) is ask,(mode,confine,seen)
+        assert run.call_args.kwargs['write'] is False,run.call_args
+        assert 'installed' in agent.transcript[-1][1]
+    # A real change is what asks, and the dialog says so.
+    for mode,ask in ((1,True),(2,False)):
+        set_mode(mode)
+        agent.clear()
+        with patch.object(sandbox,'enabled',return_value=True), \
+             patch.object(sandbox,'readonly',return_value=True), \
+             patch.object(app.engine,'chat',
+                          side_effect=iter([call('shell',command='touch made.txt',
+                                                 write='true'),'Checked.'])), \
+             patch.object(app.engine,'shell',return_value='Exit 0\nmade') as run:
+            agent.entry.set_text('make a file')
+            agent.send()
+            seen = []
+            while agent.job:
+                context.iteration(True)
+                dialog = agent.win.get_visible_dialog()
+                if not dialog:
+                    continue
+                seen.append(dialog.get_heading())
+                preview = dialog.get_extra_child().get_child()
+                if isinstance(preview,app.Gtk.Viewport):
+                    preview = preview.get_child()
+                assert 'can create or change files' in preview.get_text()
+                dialog.emit('response','allow')
+                dialog.force_close()
+        assert ('Run command?' in seen) is ask,(mode,seen)
+        assert run.call_args.kwargs['write'] is True,run.call_args
+    set_mode(1)
+    with patch.object(sandbox,'enabled',return_value=True), \
+         patch.object(sandbox,'readonly',return_value=True), \
+         patch.object(app.engine,'shell',return_value='Exit 0\n'+tmp):
+        exchange('Run pwd',[call('shell',command='pwd',write='false'),'Checked.'])
     set_mode(1)
     other = agent.active_chat
     agent.restore_chat(second)

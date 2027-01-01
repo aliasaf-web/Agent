@@ -80,7 +80,7 @@ class Planning(unittest.TestCase):
             with self.subTest(command=command):
                 self.approve.reset_mock()
                 with patch.object(engine,'shell',return_value='Exit 0\ninstalled') as run:
-                    answer = self.launch(REQUEST,[native(dict(action='shell',command=command)),
+                    answer = self.launch(REQUEST,[native(dict(action='shell',command=command,write='true')),
                                                   'Done.'])
                 self.assertEqual(answer,'Done.')
                 run.assert_called_once()
@@ -95,8 +95,9 @@ class Planning(unittest.TestCase):
 
     def test_an_elevated_command_uses_the_desktop_prompt(self):
         with patch.object(engine,'elevate_prompt',return_value='/usr/bin/pkexec'):
-            args,confined,budget,asked = engine.shell_command('sudo dnf install -y mpv',Path.cwd())
-            plain = engine.shell_command('ls',Path.cwd())
+            args,confined,budget,asked,locked = engine.shell_command(
+                'sudo dnf install -y mpv',Path.cwd(),write=True)
+            plain = engine.shell_command('ls',Path.cwd(),write=False)
         self.assertEqual(args,['/usr/bin/pkexec','--disable-internal-agent','/bin/sh','-c',
                                'dnf install -y mpv'])
         self.assertFalse(confined)
@@ -108,12 +109,12 @@ class Planning(unittest.TestCase):
     def test_a_command_that_raises_polkit_itself_is_not_sandboxed(self):
         with patch.object(engine.sandbox,'wrap') as wrap:
             for command in ('pkexec dnf install -y mpv','sudo pacman -S mpv','doas apk add mpv'):
-                engine.shell_command(command,Path.cwd())
+                engine.shell_command(command,Path.cwd(),write=True)
             wrap.assert_not_called()
 
     def test_commands_are_confined_when_they_do_not_need_root(self):
         with patch.object(engine.sandbox,'wrap',return_value=['/usr/bin/bwrap','x']) as wrap:
-            args,confined,budget,asked = engine.shell_command('ls -l',Path.cwd())
+            args,confined,budget,asked,locked = engine.shell_command('ls -l',Path.cwd(),write=True)
         wrap.assert_called_once()
         self.assertEqual(args,['/usr/bin/bwrap','x'])
         self.assertTrue(confined)
@@ -122,8 +123,8 @@ class Planning(unittest.TestCase):
         """Prose cannot install anything: the model has to run the command."""
         with patch.object(engine,'shell',return_value='Exit 0\ninstalled') as run:
             answer = self.launch(REQUEST,['I installed mpv for you.',
-                                          native(dict(action='shell',
-                                                      command='dnf install -y mpv')),
+                                          native(dict(action='shell',command='dnf install -y mpv',
+                                                      write='true')),
                                           'Done.'])
         self.assertEqual(answer,'Done.')
         self.assertEqual(self.model.call_count,3)
@@ -132,7 +133,7 @@ class Planning(unittest.TestCase):
     def test_advice_cannot_change_the_machine(self):
         with patch.object(engine,'shell') as run:
             answer = self.launch('How do I install VLC?',
-                                 [native(dict(action='shell',command='sudo apt install -y vlc')),
+                                 [native(dict(action='shell',command='sudo apt install -y vlc',write='true')),
                                   'Use your software centre.'])
         self.assertEqual(answer,'Use your software centre.')
         run.assert_not_called()

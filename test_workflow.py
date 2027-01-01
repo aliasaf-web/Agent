@@ -161,7 +161,7 @@ class Workflow(unittest.TestCase):
         names = engine.available(False,False)
         self.assertNotIn('shell',names)
         self.assertNotIn('previous_result',names)
-        self.launch('Hello',Mock(return_value=toolkit.decode(native(('shell',dict(command='false'))))),names=names)
+        self.launch('Hello',Mock(return_value=toolkit.decode(native(('shell',dict(command='false',write='false'))))),names=names)
         self.approve.assert_not_called()
 
     @patch('engine.search',return_value='A useful source\nhttps://example.org/a')

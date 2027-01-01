@@ -31,7 +31,7 @@ class Test(unittest.TestCase):
         self.assertEqual(self.act(action='list',path='.'),'a')
 
     def test_denied(self):
-        e.run(lambda _: '{"action":"shell","command":"touch a"}',[],self.root,
+        e.run(lambda _: '{"action":"shell","command":"touch a","write":"true"}',[],self.root,
               lambda _:False,lambda *_:None,self.stop)
         self.assertFalse((self.root/'a').exists())
 
@@ -63,8 +63,8 @@ class Test(unittest.TestCase):
         self.assertEqual(len(receipts),2)
 
     def test_command(self):
-        self.assertEqual(self.act(action='shell',command='printf ok'),'Exit 0\nok')
-        self.assertIn('limit',self.act(action='shell',command='yes'))
+        self.assertEqual(self.act(action='shell',command='printf ok',write='false'),'Exit 0\nok')
+        self.assertIn('limit',self.act(action='shell',command='yes',write='false'))
 
     def test_reject(self):
         for value in ('{"action":"remove"}','{"action":"read","path":12}'):

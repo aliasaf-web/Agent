@@ -76,7 +76,7 @@ class Release(unittest.TestCase):
                     UnicodeDecodeError('utf8',b'\xff',0,1,'broken'),OSError(28,'full','/private/document')):
             self.assertNotIn('/private',engine.failure(exc,self.root))
             self.assertNotIn('Errno',engine.failure(exc,self.root))
-        self.assertEqual(engine.perform(dict(action='shell',command='pwd'),self.root,self.stop),'Exit 0\n.\n')
+        self.assertEqual(engine.perform(dict(action='shell',command='pwd',write='false'),self.root,self.stop),'Exit 0\n.\n')
 
     def test_extended_and_hard_limits(self):
         replies = iter([json.dumps(dict(action='mkdir',path=str(i))) for i in range(12)]+['Done'])
