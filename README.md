@@ -4,10 +4,10 @@ A general-purpose AI assistant for conversation, writing, research and tasks tha
 
 ## Install
 
-Download [aliasaf-agent_0.6.0_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_0.6.0_all.deb) and run these commands from the download folder.
+Download [aliasaf-agent_0.7.0_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_0.7.0_all.deb) and run these commands from the download folder.
 
 ```sh
-sudo apt install ./aliasaf-agent_0.6.0_all.deb
+sudo apt install ./aliasaf-agent_0.7.0_all.deb
 aliasaf-agent
 ```
 
@@ -35,7 +35,7 @@ The installer rejects removal plans and checks the installed version after APT c
 
 ## Provider Settings
 
-1. Open **Provider Settings** from the sidebar or the gear. Expand a provider and enable it. Enter your API key once. Keep the key field blank to retain a previously saved key.
+1. Open **Provider Settings** at the bottom of the sidebar. Expand a provider and enable it. Enter your API key once. Keep the key field blank to retain a previously saved key.
 2. **Test connection** checks access to the model list. **Save** stores the settings and refreshes the list for an enabled provider. Confirm that the provider shows **Key saved**.
 3. Click the model name in the writing box. Search across enabled providers, star favourites or pick a recent model. The refresh button reloads lists without sending chat messages. The selected model and cached lists survive restarts.
 4. To switch providers mid-chat, choose a model and send your next request. You can share recent model messages and approved action summaries, start fresh or cancel. Direct tool results are excluded from model history.
@@ -55,11 +55,13 @@ Agent uses Debian's libsecret-tools and a desktop Secret Service such as GNOME K
 
 On upgrade from 0.3.0, the previous URL, model and saved profiles are imported. Enter keys once because the older version kept them in memory. The original profile files remain on disk. Chat history, the working folder and direct tools are preserved.
 
-## Chat interface in 0.6.0
+## Chat interface in 0.7.0
 
 - The rectangular writing box expands as you type. Press **Enter** to send and **Shift+Enter** to insert a line break. Long drafts scroll inside the box. The send button becomes Stop during a request.
 - Choose a model inside the writing box or open Provider Settings from there.
-- Toggle the sidebar with the top left button. Search checks the full text of saved chats. Use **Chat history** to save or manage them. Saving stays optional.
+- Toggle the sidebar with the top left button. **Tools and approvals** and **Provider Settings** are at the bottom.
+- **Recent chats** shows the most recently active conversation first and highlights the open chat. Your first message starts a local save. Each new message updates the same conversation. Opening a chat leaves its order unchanged. Earlier saved chats appear here too.
+- **Search chats** checks titles and full message text. Titles come from the first meaningful user message and require no model call. Use the three-dot menu on a chat to **Rename** it or **Delete** it after confirmation.
 - Select the folder name in the header to change workspace. Hover for its full path.
 - Your messages appear on the right. Agent replies support basic Markdown headings, bold, lists, web links, inline code and fenced code with a separate copy button. News cards keep the source link and show timestamps and descriptions when supplied.
 
@@ -69,7 +71,7 @@ Most natural-language requests go to the chosen model. Simple local listings and
 
 For use without a model, the optional shortcuts remain available. Use `/list`, `/find`, `/info`, `/read` and `/mkdir` with a workspace path or filename pattern, `/install` with a package, `/web` with search terms, or `/news` with an optional topic. Folder names in direct listings can refer to personal folders configured by your desktop. Use a leading `./` to insist on a workspace subfolder.
 
-Use **Chat history** to save, reopen or delete local chat snapshots. Snapshots are plain text JSON stored with user-only permissions in `~/.local/share/aliasaf-agent` by default. They include displayed results, which may contain private information. Reopening a chat keeps the current workspace. Changing workspace or starting a new chat resets the conversation and approvals.
+Chats save automatically as plain text JSON with user-only permissions in `~/.local/share/aliasaf-agent/chats/` by default. They include messages and displayed tool output, which can contain private information. Empty chats and unsent drafts are excluded. If saving fails, Agent keeps the changes in memory and offers a retry. Reopening a chat keeps the current workspace and resets approval choices. Starting a new chat or changing workspace leaves the previous conversation in **Recent chats**.
 
 ## Permissions and limits
 
@@ -82,7 +84,7 @@ Read the destination and preview before approving. Model-backed requests share p
 ```sh
 python3 -m unittest -v
 sh build.sh
-sudo apt install ./aliasaf-agent_0.6.0_all.deb
+sudo apt install ./aliasaf-agent_0.7.0_all.deb
 ```
 
 To smoke test the installed app with a simulated provider, install xvfb, xauth and dbus-x11 and run `GTK_A11Y=none timeout 30s xvfb-run -a dbus-run-session -- python3 smoke.py`. Remove the app with `sudo apt remove aliasaf-agent`. Settings remain in `~/.config/aliasaf-agent/` by default.

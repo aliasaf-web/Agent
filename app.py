@@ -83,17 +83,15 @@ class Agent(Adw.Application):
         self.folder.connect('clicked',self.choose)
         self.folder_title()
         bar.set_title_widget(self.folder)
-        self.controls = Gtk.Button(icon_name='view-more-symbolic',tooltip_text='Tools and approvals')
-        self.controls.connect('clicked',self.preferences)
-        bar.pack_end(self.controls)
-        self.settings = Gtk.Button(icon_name='preferences-system-symbolic',tooltip_text='Provider Settings')
-        self.settings.connect('clicked',self.open_settings)
-        bar.pack_end(self.settings)
         view.add_top_bar(bar)
         body = Gtk.Box(orientation=ui.VERTICAL,spacing=10)
         view.set_content(Adw.Clamp(maximum_size=800,child=padded(body,16)))
         self.scroll = Gtk.ScrolledWindow(vexpand=True,hscrollbar_policy=Gtk.PolicyType.NEVER)
         body.append(self.scroll)
+        self.save_warning = Gtk.Button(label='Some chats could not be saved. Retry',visible=False,
+                                       css_classes=['error','flat'])
+        self.save_warning.connect('clicked',self.flush_chats)
+        body.append(self.save_warning)
         self.status = Gtk.Label(xalign=0,css_classes=['dim-label','caption'],
                                 ellipsize=Pango.EllipsizeMode.END)
         self.status.connect('notify::label',lambda w,_:w.set_visible(bool(w.get_label())))
@@ -122,6 +120,9 @@ class Agent(Adw.Application):
         self.folder.set_tooltip_text('Choose workspace · '+str(self.root))
 
     def sidebar(self):
+        self.chats = storage.Chats()
+        self.active_chat = None
+        self.recent_rows = {}
         panel = Adw.ToolbarView()
         self.split.set_sidebar(panel)
         header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title='Agent'))
@@ -129,54 +130,135 @@ class Agent(Adw.Application):
         side = Gtk.Box(orientation=ui.VERTICAL,spacing=9,css_classes=['agent-sidebar'])
         panel.set_content(padded(side,12))
         side.append(ui.flat('document-new-symbolic','New chat',self.clear))
-        self.search = Gtk.SearchEntry(placeholder_text='Search saved chats')
-        self.search.connect('search-changed',self.filter_recents)
+        self.search = Gtk.SearchEntry(placeholder_text='Search chats')
         side.append(self.search)
-        side.append(Gtk.Label(label='Recent saved chats',xalign=0,margin_start=8,margin_top=10,
+        side.append(Gtk.Label(label='Recent chats',xalign=0,margin_start=8,margin_top=10,
                               css_classes=['caption-heading','dim-label']))
-        self.recent_scroll = Gtk.ScrolledWindow(vexpand=True,hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.recent = Gtk.Box(orientation=ui.VERTICAL,spacing=3)
+        self.recent_scroll = Gtk.ScrolledWindow(vexpand=True,hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                                child=self.recent)
         side.append(self.recent_scroll)
-        side.append(Gtk.Separator())
-        self.saved = ui.flat('document-open-symbolic','Chat history',self.library)
-        side.append(self.saved)
-        side.append(ui.flat('preferences-system-symbolic','Provider Settings',self.open_settings))
-        self.side = side
-        self.refresh_recent()
-
-    def refresh_recent(self):
-        recent = Gtk.Box(orientation=ui.VERTICAL,spacing=2)
-        self.recent_rows = []
-        for path,summary,data in storage.items('chats'):
-            caption = ' '.join(summary.split())
-            title = Gtk.Label(label=caption,ellipsize=Pango.EllipsizeMode.END,xalign=0)
-            button = Gtk.Button(child=title,tooltip_text=caption[:240],css_classes=['flat','recent'])
-            button.connect('clicked',lambda _,item=data:self.restore_chat(item))
-            recent.append(button)
-            self.recent_rows.append((button,data['log']))
+        for path in self.chats.recent():
+            self.recent.append(self.make_row(path))
         self.empty = padded(label('','dim-label'),8)
-        recent.append(self.empty)
-        self.recent_scroll.set_child(recent)
+        self.recent.append(self.empty)
+        self.search.connect('search-changed',self.filter_recents)
         self.filter_recents()
+        side.append(Gtk.Separator())
+        self.controls = ui.flat('preferences-other-symbolic','Tools and approvals',self.preferences)
+        self.settings = ui.flat('preferences-system-symbolic','Provider Settings',self.open_settings)
+        side.append(self.controls)
+        side.append(self.settings)
+        self.side = side
+
+    def make_row(self,path):
+        row = ui.ChatRow(storage.title(self.chats.records[path]),
+                         lambda _:self.restore_chat(path),lambda action:self.manage_chat(path,action))
+        self.recent_rows[path] = row
+        return row
+
+    def select_chat(self,path):
+        if self.active_chat in self.recent_rows:
+            self.recent_rows[self.active_chat].remove_css_class('current-chat')
+        self.active_chat = path
+        if path is not None:
+            self.recent_rows[path].add_css_class('current-chat')
 
     def filter_recents(self,*_):
-        query = self.search.get_text()
+        query = self.search.get_text().strip().casefold()
         any_visible = False
-        for button,log in self.recent_rows:
-            visible = fmt.matches(log,query)
-            button.set_visible(visible)
+        for path,row in self.recent_rows.items():
+            visible = (not query or query in row.title.get_label().casefold()
+                       or fmt.matches(self.chats.records[path]['log'],query))
+            row.set_visible(visible)
             any_visible |= visible
-        self.empty.set_label('No matches' if query else 'Save a chat in Chat history to see it here.')
+        self.empty.set_label('No matches' if query else 'Chats are saved here automatically.')
         self.empty.set_visible(not any_visible)
 
-    def restore_chat(self,data):
-        self.clear()
-        for title,text in data['log']:
-            self.add(title,text)
+    def restore_chat(self,path):
+        if self.job or path not in self.chats.records:
+            return
+        if path==self.active_chat:
+            if self.split.get_collapsed():
+                self.split.set_show_sidebar(False)
+            return
+        data = self.chats.records[path]
+        self.clear(reset_search=False)
+        self.select_chat(path)
+        # Rendering an older chat must never save a partial log or change its order.
+        self.transcript = list(data['log'])
+        for title,text in self.transcript:
+            self.render_message(title,text)
         self.last_package = packages.restored_package(self.transcript)
         self.last_direct = conversation.local_result(self.transcript,engine.LIMIT)
-        self.previous = data['provider']
-        self.history = list(data['history'])
+        self.previous = data.get('provider','')
+        self.history = list(data.get('history',[]))
         self.status.set_label('Chat opened. Check the workspace before continuing.')
+
+    def manage_chat(self,path,action):
+        if self.job or path not in self.chats.records:
+            return
+        name = storage.title(self.chats.records[path])
+        if action=='rename':
+            dialog = Adw.AlertDialog.new('Rename chat',None)
+            entry = Gtk.Entry(text=name,max_length=100,activates_default=True)
+            entry.select_region(0,-1)
+            dialog.set_extra_child(entry)
+            dialog.add_response('cancel','Cancel')
+            dialog.add_response('rename','Rename')
+            dialog.set_response_appearance('rename',Adw.ResponseAppearance.SUGGESTED)
+            dialog.set_default_response('rename')
+            entry.connect('changed',lambda w:dialog.set_response_enabled('rename',bool(w.get_text().strip())))
+        else:
+            dialog = Adw.AlertDialog.new('Delete chat?',f'“{name}” will be deleted from this computer. This cannot be undone.')
+            dialog.add_response('cancel','Cancel')
+            dialog.add_response('delete','Delete')
+            dialog.set_response_appearance('delete',Adw.ResponseAppearance.DESTRUCTIVE)
+            dialog.set_default_response('cancel')
+        dialog.set_close_response('cancel')
+
+        def respond(_,response):
+            if response!=action or self.job or path not in self.chats.records:
+                return
+            if action=='rename':
+                self.chats.rename(path,entry.get_text())
+                self.recent_rows[path].set_title(storage.title(self.chats.records[path]))
+            else:
+                try:
+                    self.chats.delete(path)
+                except OSError:
+                    self.status.set_label('Could not delete this chat.')
+                    return
+                self.recent.remove(self.recent_rows.pop(path))
+                if path==self.active_chat:
+                    self.clear()
+            self.flush_chats()
+            self.filter_recents()
+        dialog.connect('response',respond)
+        dialog.present(self.win)
+        if action=='rename':
+            entry.grab_focus()
+
+    def flush_chats(self,*_):
+        saved = self.chats.flush()
+        self.save_warning.set_visible(not saved)
+        return saved
+
+    def autosave(self):
+        path = self.chats.update(self.active_chat,self.transcript,self.history,self.previous)
+        if path is None:
+            return
+        if path not in self.recent_rows:
+            self.recent.prepend(self.make_row(path))
+            self.select_chat(path)
+        else:
+            row = self.recent_rows[path]
+            row.set_title(storage.title(self.chats.records[path]))
+            if row is not self.recent.get_first_child():
+                self.recent.reorder_child_after(row,None)
+        self.flush_chats()
+        self.filter_recents()
+        self.recent_scroll.get_vadjustment().set_value(0)
 
     def open_settings(self,*_):
         self.models.popdown()
@@ -220,59 +302,10 @@ class Agent(Adw.Application):
         dialog.connect('response',respond)
         dialog.present(self.win)
 
-    def save_chat(self,*_):
-        if not self.transcript:
-            self.status.set_label('Start a chat before saving.')
-            return
-        try:
-            storage.save('chats',dict(log=self.transcript,history=self.history,provider=self.previous))
-            self.refresh_recent()
-            self.status.set_label('Chat saved locally.')
-        except (OSError,ValueError):
-            self.status.set_label('Could not save chat.')
-
-    def library(self,*_):
-        dialog = Adw.Dialog(title='Chat history',content_width=520,content_height=510)
-        view = Adw.ToolbarView()
-        view.add_top_bar(Adw.HeaderBar())
-        dialog.set_child(view)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10)
-        view.set_content(Gtk.ScrolledWindow(child=padded(box),vexpand=True,
-                                            hscrollbar_policy=Gtk.PolicyType.NEVER))
-        box.append(label('Saved chats include visible file and command results. They are stored locally as plain text.','dim-label'))
-
-        def restore(_,data):
-            dialog.close()
-            self.restore_chat(data)
-
-        def remove(button,path,row):
-            if button.get_label()!='Delete?':
-                button.set_label('Delete?')
-                return
-            try:
-                path.unlink(missing_ok=True)
-                box.remove(row)
-                self.refresh_recent()
-            except OSError:
-                button.set_label('Failed')
-
-        save = Gtk.Button(label='Save current chat')
-        save.connect('clicked',lambda _:(dialog.close(),self.save_chat()))
-        box.append(save)
-        for path,summary,data in storage.items('chats'):
-            row = Gtk.Box(spacing=6)
-            caption = path.stem[6:8]+'/'+path.stem[4:6]+'  '+path.stem[9:11]+':'+path.stem[11:13]+'   '+summary
-            open_item = Gtk.Button(hexpand=True,child=Gtk.Label(label=caption,xalign=0,
-                                    ellipsize=Pango.EllipsizeMode.END))
-            open_item.connect('clicked',restore,data)
-            row.append(open_item)
-            delete = Gtk.Button(label='Delete')
-            delete.connect('clicked',remove,path,row)
-            row.append(delete)
-            box.append(row)
-        dialog.present(self.win)
-
     def preferences(self,*_):
+        self.models.popdown()
+        if self.split.get_collapsed():
+            self.split.set_show_sidebar(False)
         dialog = Adw.Dialog(title='Tools and approvals',content_width=480,content_height=540)
         view = Adw.ToolbarView()
         view.add_top_bar(Adw.HeaderBar())
@@ -303,7 +336,12 @@ class Agent(Adw.Application):
         box.append(label('Ask in your own words. Agent can use tools when needed. Review each proposed action and where its results go. You can cancel before it runs.','dim-label'))
         dialog.present(self.win)
 
-    def clear(self,*_):
+    def clear(self,*_,reset_search=True):
+        self.select_chat(None)
+        self.previous = ''
+        if reset_search:
+            self.search.set_text('')
+            self.filter_recents()
         self.transcript = []
         self.copy_chat.set_sensitive(False)
         self.last_direct = ''
@@ -336,6 +374,10 @@ class Agent(Adw.Application):
 
     def add(self,title,text):
         self.transcript.append([title,text])
+        self.autosave()
+        self.render_message(title,text)
+
+    def render_message(self,title,text):
         self.copy_chat.set_sensitive(True)
         self.welcome.set_visible(False)
         block = ui.message(title,text)
@@ -352,13 +394,31 @@ class Agent(Adw.Application):
         if self.installing:
             self.status.set_label('Waiting for Debian to finish. You can dismiss the authentication dialog.')
             return True
+        if not self.flush_chats():
+            dialog = Adw.AlertDialog.new('Close with unsaved chats?',
+                'Recent changes could not be saved on this computer. Keep Agent open to retry.')
+            dialog.add_response('stay','Keep open')
+            dialog.add_response('close','Close anyway')
+            dialog.set_default_response('stay')
+            dialog.set_close_response('stay')
+            dialog.set_response_appearance('close',Adw.ResponseAppearance.DESTRUCTIVE)
+            def respond(_,response):
+                if response=='close' and not self.installing:
+                    self.stop_job()
+                    self.win.destroy()
+            dialog.connect('response',respond)
+            dialog.present(self.win)
+            return True
+        self.stop_job()
+        return False
+
+    def stop_job(self):
         if self.job:
             self.job.set()
         self.job = None
-        return False
 
     def busy(self,state):
-        for widget in (self.controls,self.side,self.folder,self.new_button,self.settings):
+        for widget in (self.side,self.folder,self.new_button):
             widget.set_sensitive(not state)
         self.entry.busy(state)
         self.status.set_label('Thinking…' if state else '')
@@ -458,7 +518,7 @@ class Agent(Adw.Application):
         if self.installing:
             return
         if self.job:
-            self.closing()
+            self.stop_job()
             self.busy(False)
             self.add('Stopped','No further steps will run. Completed changes remain.')
             return
@@ -550,6 +610,7 @@ class Agent(Adw.Application):
                 if answer:
                     self.previous = pv.identity(provider)
                     self.history = conversation.remember(history,answer,receipts)
+                    self.autosave()
                     self.last_direct = ''
                 self.installing = False
                 self.job = None

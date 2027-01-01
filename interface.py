@@ -30,7 +30,10 @@ CSS = """
 .agent-copy { min-height: 22px; min-width: 22px; padding: 3px; }
 .agent-code { background-color: alpha(currentColor, 0.06); border-radius: 8px; padding: 12px; }
 .agent-sidebar button { padding: 7px 9px; }
-.agent-sidebar .recent { padding: 9px; }
+.agent-sidebar .recent { border-radius: 9px; }
+.agent-sidebar .recent.current-chat { background-color: alpha(@accent_bg_color, 0.19); }
+.agent-sidebar .recent.current-chat .chat-title { font-weight: bold; }
+.agent-sidebar .recent menubutton > button { padding: 6px; min-width: 20px; }
 """
 
 
@@ -60,6 +63,35 @@ def flat(icon, title, callback):
     b.set_child(Adw.ButtonContent(icon_name=icon,label=title))
     b.connect('clicked',callback)
     return b
+
+
+class ChatRow(Gtk.Box):
+    def __init__(self,caption,open_chat,manage):
+        super().__init__(css_classes=['recent'])
+        self.title = Gtk.Label(xalign=0,ellipsize=Pango.EllipsizeMode.END,css_classes=['chat-title'])
+        self.open = Gtk.Button(child=self.title,hexpand=True,css_classes=['flat'])
+        self.open.connect('clicked',open_chat)
+        self.append(self.open)
+        self.menu = Gtk.MenuButton(icon_name='view-more-horizontal-symbolic',has_frame=False)
+        self.menu.set_create_popup_func(lambda button,*_:self.build_menu(button,manage))
+        self.append(self.menu)
+        self.set_title(caption)
+
+    def set_title(self,caption):
+        self.title.set_label(caption)
+        self.open.set_tooltip_text(caption)
+        self.menu.set_tooltip_text('Chat options · '+caption)
+
+    def build_menu(self,button,manage):
+        options = Gtk.Box(orientation=VERTICAL,spacing=2)
+        def choose(action):
+            button.popdown()
+            manage(action)
+        options.append(flat('document-edit-symbolic','Rename',lambda _:choose('rename')))
+        delete = flat('user-trash-symbolic','Delete',lambda _:choose('delete'))
+        delete.add_css_class('error')
+        options.append(delete)
+        button.set_popover(Gtk.Popover(child=options))
 
 
 def copy_text(button,text):
