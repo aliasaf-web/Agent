@@ -470,7 +470,8 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.object(app.engine.webpage,'read',return_value=repo+'\nInstall\nUse the example package.') as page, \
          patch.object(app.engine,'search') as search:
         exchange(question,[call('search',query='unrelated'), 'Download and install the package.'])
-        page.assert_called_once_with(repo)
+        assert page.call_count==1 and page.call_args.args[0]==repo
+        assert page.call_args.args[1] is not None
         search.assert_not_called()
     assert [t for t,_ in agent.transcript]==['You','Page results','Agent']
     assert repo in agent.transcript[-1][1]
