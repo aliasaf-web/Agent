@@ -511,47 +511,58 @@ with tempfile.TemporaryDirectory() as tmp:
         assert page.get_child().get_first_child().get_next_sibling().get_uri()==repo
         assert 'href="'+repo+'"' in response.get_last_child().get_prev_sibling().get_label()
     print('GTK · An install request is the model using this machine',flush=True)
-    # Nothing here knows a distribution. The model runs the system's own
-    # installer through the reviewed shell, and a refusal is a refusal.
+    # Nothing here knows a distribution. The model runs this system's own
+    # installer through the reviewed shell, and nothing is really executed.
     for response in ('cancel','allow'):
         agent.clear()
         command = call('shell',command='sudo dnf install -y mpv')
-        with patch.object(app.pv,'chat',side_effect=['I cannot install software on Linux.',command,'Installed.']) as chat:
+        with patch.object(app.pv,'chat',side_effect=['I cannot install software on Linux.',
+                                                     command,'Installed.']) as chat, \
+             patch.object(app.engine,'shell',return_value='Exit 0\nComplete!') as run:
             agent.entry.set_text('install light video player on my pc')
             agent.send()
-            reviewed=False
+            seen=[]
             while agent.job:
                 context.iteration(True)
                 dialog=agent.win.get_visible_dialog()
-                if dialog and not reviewed:
-                    reviewed=True
-                    assert dialog.get_heading()=='Run command?'
-                    assert dialog.get_default_response()=='cancel'
-                    preview=dialog.get_extra_child().get_child()
-                    if isinstance(preview,app.Gtk.Viewport):
-                        preview=preview.get_child()
+                if not dialog:
+                    continue
+                heading=dialog.get_heading()
+                seen.append(heading)
+                preview=dialog.get_extra_child().get_child()
+                if isinstance(preview,app.Gtk.Viewport):
+                    preview=preview.get_child()
+                if heading=='Run command?':
                     assert 'sudo dnf install -y mpv' in preview.get_text()
                     assert 'Runs as administrator' in preview.get_text()
+                    assert dialog.get_default_response()=='cancel'
                     dialog.emit('response',response)
-                    dialog.force_close()
+                else:
+                    # Any read-only preflight on the way.
+                    dialog.emit('response','allow')
+                dialog.force_close()
             # The prose claim was not accepted: the model had to run something,
             # and a declined command ends the request instead of being retried.
-            assert reviewed and chat.call_count==(3 if response=='allow' else 2)
+            assert 'Run command?' in seen,seen
+            assert chat.call_count==(3 if response=='allow' else 2),seen
             # The catalogue is the same for every request: no installer tool exists.
             assert 'shell' in str(chat.call_args.args[4])
             assert 'propose_install' not in str(chat.call_args.args[4])
             assert not [title for title,_ in agent.transcript if title=='Package']
             if response=='cancel':
+                run.assert_not_called()
                 assert agent.transcript[-1][1]=='Action cancelled.'
             else:
+                assert run.call_args.args[0]=='sudo dnf install -y mpv'
                 assert agent.transcript[-1][1]=='Installed.'
     agent.policy['shell']=False
-    with patch.object(app.pv,'chat') as chat:
+    with patch.object(app.pv,'chat',return_value=call('shell',command='sudo dnf install -y mpv')), \
+         patch.object(app.engine,'shell') as run:
         agent.entry.set_text('install light video player on my pc')
         agent.send()
         while agent.job:
             context.iteration(True)
-        assert 'disabled' in agent.transcript[-1][1]
-        chat.assert_not_called()
+        run.assert_not_called()
+        assert agent.transcript[-1][1]=='That tool is unavailable.'
     agent.policy['shell']=True
     agent.win.close()
