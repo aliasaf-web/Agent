@@ -58,7 +58,7 @@ jobs:
       - name: Verify the reviewed shell is confined when this runner allows it
         run: timeout 60s python3 check_sandbox.py
       - name: Keep the package so it can be installed and tried
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: aliasaf-agent_1.3.2_all.deb
           path: aliasaf-agent_1.3.2_all.deb
