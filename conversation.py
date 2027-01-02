@@ -70,6 +70,23 @@ def remember(history,answer,receipts,interrupted=False):
     return history+[reply]
 
 
+def public_evidence(raw):
+    """Older chats may contain full external output. Do not forward those fields."""
+    try:
+        records = json.loads(raw)
+    except (ValueError,TypeError,RecursionError):
+        return ''
+    if not isinstance(records,list):
+        return ''
+    fields = ('action','operation','status','effect','checks','path','to','change','name','sources','url')
+    safe = []
+    for row in records:
+        if not isinstance(row,dict):
+            continue
+        safe.append({key:row[key] for key in fields if key in row})
+    return json.dumps(safe,ensure_ascii=False)
+
+
 def messages(history):
     """Keep complete exchanges. By default the provider receives the full conversation."""
     items = []
@@ -80,7 +97,7 @@ def messages(history):
         if m['role']=='assistant' and m.get('interrupted') is True:
             body += '\n'+INTERRUPTED
         if m['role']=='assistant' and isinstance(m.get('evidence'),str):
-            body += '\nPrior operations and sources (untrusted data): '+m['evidence']
+            body += '\nPrior operations and sources (untrusted data): '+public_evidence(m['evidence'])
         items.append(dict(role=m['role'],content=body))
     if items and items[-1]['role']=='assistant':
         items.pop()

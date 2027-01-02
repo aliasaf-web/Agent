@@ -111,7 +111,7 @@ When available, Bubblewrap isolates the network and mounts the selected workspac
 
 ## Model context
 
-Agent saves the conversation locally. By default it sends the model conversation with compact tool summaries. Switching providers can share this history after confirmation. Choose Start fresh to exclude it. A provider can impose its own context, attachment and response limits. The Anthropic Messages API requires an output token setting. Override its 4096 default with `AGENT_ANTHROPIC_MAX_TOKENS`.
+Agent saves the conversation locally. By default it sends the model conversation with compact tool summaries. Switching providers can share this history after confirmation. Choose Start fresh to exclude it. A provider can impose its own context, attachment and response limits. When a provider flags a text reply as cut off by its output limit, Agent requests a continuation. This may incur additional provider charges. The Anthropic Messages API requires a per-call output token setting. Override the default chunk size with `AGENT_ANTHROPIC_MAX_TOKENS`.
 
 ## Diagnostics and local data
 

@@ -104,6 +104,10 @@ def text_protocol(offered):
     return '\n'.join(lines)
 
 
+class PartialText(str):
+    """The provider ended an otherwise valid text response at its output boundary."""
+
+
 class ToolError(ValueError):
     pass
 

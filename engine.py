@@ -129,7 +129,13 @@ def chat(base, model, key, messages, tools=None):
     data = json.dumps(payload).encode()
     req = Request(base.rstrip('/')+'/chat/completions', data, headers)
     with build_opener(NoRedirect).open(req, timeout=120) as response:
-        answer = json.loads(response.read())['choices'][0]['message']
+        choice = json.loads(response.read())['choices'][0]
+    answer = choice['message']
+    if choice.get('finish_reason')=='length':
+        if answer.get('tool_calls'):
+            raise toolkit.ToolError('Provider cut off a tool call. Split the operation and retry.')
+        if answer.get('content'):
+            return toolkit.PartialText(answer['content'])
     return toolkit.decode(answer)
 
 
@@ -571,6 +577,21 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
     while not stop.is_set():
         try:
             reply = retry(ask,messages,stop,show)
+            # Rejoin provider-limited text before parsing the fallback protocol.
+            # Never execute a partial tool call or reissue a successful operation.
+            chunks = []
+            while isinstance(reply,toolkit.PartialText) and not stop.is_set():
+                if not reply or (chunks and chunks[-1]==reply):
+                    return finish(Paused(''.join(chunks)+'\n\nProvider repeated an incomplete response.'))
+                chunks.append(str(reply))
+                follow = [*messages,dict(role='assistant',content=''.join(chunks)),
+                          dict(role='user',content='Continue the cut-off answer exactly where it ended. '
+                               'Return only the remaining text. Do not repeat any operations.')]
+                reply = retry(ask,follow,stop,show)
+            if chunks and not stop.is_set():
+                if not isinstance(reply,str):
+                    return finish(Paused(''.join(chunks)+'\n\nProvider switched to an action while continuing.'))
+                reply = ''.join(chunks)+reply
             if stop.is_set():
                 return
             batch = reply if isinstance(reply,toolkit.Batch) else None
@@ -675,7 +696,7 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
                     result = perform(review if action=='shell' else task,root,stop,automatic=decision is permissions.AUTO)
                 if action=='previous_result':
                     result = redact_paths(result,root)
-                if action not in ('search','page') and permissions.sensitive_text(result):
+                if (action not in ('search','page') and permissions.sensitive_text(result)):
                     check = dict(action='sensitive',preview=result)
                     if stop.is_set() or not approve(check) or stop.is_set():
                         if not stop.is_set():

@@ -292,6 +292,13 @@ def chat(p,model,key,messages,tools=None):
     if tools:
         payload['tools'] = tools
     data = request(endpoint(p['url'])+'/messages',p['kind'],key,payload)
+    if data.get('stop_reason')=='max_tokens':
+        parts = data.get('content',[])
+        if any(b.get('type')=='tool_use' for b in parts):
+            raise toolkit.ToolError('Provider cut off a tool call. Split the operation and retry.')
+        text = ''.join(b.get('text','') for b in parts if b.get('type')=='text')
+        if text:
+            return toolkit.PartialText(text)
     return toolkit.decode(dict(role='assistant',content=data['content']),anthropic=True)
 
 

@@ -44,6 +44,8 @@ class Evidence:
                 self.failures[key] = (step,action,output)
         elif action=='shell':
             self.shell_reads = True
+            if ok:
+                state = 'inspection only, no change performed'
             check = str(task.get('checks',''))
             if ok and check in self.commands:
                 self.checked.add(check)

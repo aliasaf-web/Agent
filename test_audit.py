@@ -13,7 +13,7 @@ import engine
 import files
 import mcp
 import permissions
-import planning
+import providers
 import services
 import storage
 import toolkit
@@ -172,3 +172,41 @@ class Audit(unittest.TestCase):
         result = self.invoke([question],[])
         self.assertEqual(result,question)
         self.op.assert_not_called()
+
+    def test_provider_continues_without_replaying_tools(self):
+        result = self.invoke([json.dumps(dict(action='list',path='.')),toolkit.PartialText('part '),
+                              toolkit.PartialText('two '),'three'],['example'])
+        self.assertEqual(result,'part two three')
+        self.op.assert_called_once()
+
+    def test_provider_limit_cannot_trigger_incomplete_action(self):
+        result = self.invoke([toolkit.PartialText('incomplete'),
+                              toolkit.Batch({},['id'],[dict(action='mkdir',path='x')],False)],[])
+        self.assertIsInstance(result,engine.Paused)
+        self.op.assert_not_called()
+
+    def test_old_external_receipts_do_not_transfer_raw_payloads(self):
+        receipt = dict(action='mcp__server__list',result='private contents')
+        history = [dict(role='user',content='Question'),
+                   dict(role='assistant',content='Answer',evidence=json.dumps([receipt])),
+                   dict(role='user',content='Continue')]
+        outgoing = str(conversation.messages(history))
+        self.assertIn(receipt['action'],outgoing)
+        self.assertNotIn(receipt['result'],outgoing)
+
+    def test_compatible_continuation_signals(self):
+        with patch('engine.build_opener') as opener:
+            response = opener.return_value.open.return_value.__enter__.return_value
+            response.read.return_value = json.dumps(dict(choices=[dict(
+                message=dict(content='one '),finish_reason='length')])).encode()
+            self.assertIsInstance(engine.chat('https://example.org','abc','',[]),toolkit.PartialText)
+        with patch('providers.request',return_value=dict(stop_reason='max_tokens',
+                content=[dict(type='text',text='one ')])):
+            provider = providers.spec('claude','')
+            self.assertIsInstance(providers.chat(provider,'abc','',[]),toolkit.PartialText)
+
+    def test_provider_cannot_truncate_tool_arguments(self):
+        with patch('providers.request',return_value=dict(stop_reason='max_tokens',
+                content=[dict(type='tool_use',name='mkdir')])):
+            with self.assertRaises(toolkit.ToolError):
+                providers.chat(providers.spec('claude',''),'abc','',[])
