@@ -300,13 +300,22 @@ with tempfile.TemporaryDirectory() as tmp:
         assert 'installed' in str(chat.call_args_list[-1])
     # No wall clock: a command that takes its time is allowed to finish.
     agent.clear()
-    with patch.object(app.engine,'chat',
+    with patch.object(sandbox,'enabled',return_value=True), \
+         patch.object(sandbox,'readonly',return_value=True), \
+         patch.object(app.engine,'chat',
                       side_effect=iter([call('shell',command='sleep 3; echo late',
                                              write='false'),'Done.'])):
         agent.entry.set_text('check the terminal is not cut short')
         agent.send()
+        seen = []
         while agent.job:
             context.iteration(True)
+            dialog = agent.win.get_visible_dialog()
+            if dialog:
+                seen.append(dialog.get_heading())
+                dialog.emit('response','allow')
+                dialog.force_close()
+    assert not seen,seen
     assert 'late' in str(agent.transcript)
     # A dotfile in your own workspace is an ordinary file, not a reason to ask.
     set_mode(2)
