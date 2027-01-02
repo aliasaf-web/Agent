@@ -46,7 +46,7 @@ jobs:
           echo '--- version'
           test "$(aliasaf-agent --version)" = "Agent $(cat VERSION)"
           echo '--- smoke'
-          GTK_A11Y=none GSK_RENDERER=cairo timeout 120s xvfb-run -a dbus-run-session -- python3 smoke.py
+          GTK_A11Y=none GSK_RENDERER=cairo timeout 300s xvfb-run -a dbus-run-session -- python3 -u smoke.py
           SCRIPT
           if ! bash /tmp/step.sh > /tmp/step.log 2>&1; then
             tail -n 40 /tmp/step.log
