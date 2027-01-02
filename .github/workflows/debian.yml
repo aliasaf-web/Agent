@@ -57,6 +57,12 @@ jobs:
           tail -n 5 /tmp/step.log
       - name: Verify the reviewed shell is confined when this runner allows it
         run: timeout 60s python3 check_sandbox.py
+      - name: Keep the package so it can be installed and tried
+        uses: actions/upload-artifact@v4
+        with:
+          name: aliasaf-agent_1.3.0_all.deb
+          path: aliasaf-agent_1.3.0_all.deb
+          if-no-files-found: error
       - name: Check the public installation page on release branches
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/') && github.event.repository.private == false
         run: timeout 45s python3 check_source.py
