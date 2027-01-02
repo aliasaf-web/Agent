@@ -178,6 +178,17 @@ class Research(unittest.TestCase):
         self.assertFalse(self.receipts)
         self.assertNotIn('James Mason',told)
 
+    def test_links_are_taken_from_both_page_shapes(self):
+        # The full page wraps every target in a redirect; the lite page links out
+        # directly. Both mean the same thing and neither is guessed at.
+        html = (b'<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fa">'
+                b'example.org a</a> <a href="https://duckduckgo.com/settings">Settings</a>')
+        parser = engine.Results(); parser.feed(html.decode())
+        self.assertEqual(parser.items,[['https://example.org/a','example.org a']])
+        parser = engine.Results()
+        parser.feed('<a rel="nofollow" href="https://example.net/b">example.net b</a>')
+        self.assertEqual(parser.items,[['https://example.net/b','example.net b']])
+
     def test_refined_query_after_no_hits(self):
         good = ('<a class="result__a" href="'+REPO+'">aliasaf agent installation guide</a>').encode()
         with patch('engine.build_opener') as opener:
