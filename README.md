@@ -7,7 +7,7 @@ A general-purpose AI assistant for conversation, writing, research and tasks tha
 Close Agent before upgrading. Download [aliasaf-agent_1.3.0_all.deb](https://github.com/aliasaf-web/agent/raw/refs/heads/main/packages/aliasaf-agent_1.3.0_all.deb) and run these commands from the download folder.
 
 ```sh
-sudo apt install ./aliasaf-agent_1.3.0_all.deb
+sudo apt install ./aliasaf-agent_1.3.1_all.deb
 aliasaf-agent
 ```
 
@@ -17,7 +17,7 @@ You can also open **Agent** from the applications menu. See the [release notes](
 
 Write naturally and ask follow-up questions in the same chat. With a model selected, Agent can combine research, writing and file operations in one request. For example, ask it to compare two public articles, cite its sources and save the comparison in your workspace. Agent checks supplied sources first for link-based questions. The model can request additional tools. Accuracy and tool use depend on the chosen model.
 
-- **Research** lets the model search the web and request text from individual pages, including plain HTTP and addresses on your own network. The app supplies one search transport and nothing else: no newsfeed, no newspaper, no region. The model writes each query, picks the sources and reads them with `page`, so a request for news and a request for a named website are the same generic path. Name a source in the request and the model can read it. Expand the source rows for original links and available dates. A snippet alone cannot establish the full contents of an article.
+- **Research** lets the model search the web and request text from individual pages, including plain HTTP and addresses on your own network. The search transport asks the search engine as an ordinary browser would, tries both of its no-JavaScript pages and accepts any outbound link on them; when it fails, it says which host answered what instead of asking you for a link. The app supplies one search transport and nothing else: no newsfeed, no newspaper, no region. The model writes each query, picks the sources and reads them with `page`, so a request for news and a request for a named website are the same generic path. Name a source in the request and the model can read it. Expand the source rows for original links and available dates. A snippet alone cannot establish the full contents of an article.
 - **File changes** follow your approval level. Agent verifies new files after creation. An edit requires a successful read first. When review is needed the dialog shows the proposed changes. Agent replaces one unique passage and checks the result. It rejects a changed preview, hard links and symbolic links. The edit uses a replacement file with the original permission bits. Other metadata may change.
 - **Follow-ups** carry recent exchanges and the full record of sources and successful actions. When older turns genuinely cannot fit the provider's context window they are left out whole — a record is never cut in half — and the model is told that they were left out. Direct results stay private unless you approve a preview for a follow-up. You can expand the source rows to inspect the retrieved text.
 - **Copy whole chat** is beside **New chat** in the top bar. Press **Ctrl+Shift+C** to copy messages, code and source URLs together. For model research, the copy includes the source URLs and skips the raw page and search snippets. Direct results stay in the copy. Review the text for private information before sharing.

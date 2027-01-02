@@ -162,16 +162,21 @@ class Research(unittest.TestCase):
     NOISE = (b'<a class="result__a" href="https://en.wikipedia.org/wiki/James_Mason">James Mason</a>'
              b'<a class="result__a" href="https://octopus.energy/">Octopus Energy</a>')
 
-    def test_search_noise_is_not_evidence(self):
+    def test_search_noise_is_not_evidence_and_the_failure_is_explained(self):
         with patch('engine.build_opener') as opener:
             opener.return_value.open.return_value.__enter__.return_value.read.return_value = self.NOISE
             answer = self.ask('Find documentation for the application',[
                 '{"action":"search","query":"aliasaf agent documentation"}',
-                '{"action":"search","query":"aliasaf web agent install"}'])
-        self.assertIn('verify',answer)
+                '{"action":"search","query":"aliasaf web agent install"}',
+                'I could not find documentation for that.'])
+        # The model is told why the search failed, in its own words, instead of
+        # the app inventing a reply about unverified results.
+        told = str(self.model.call_args_list)
+        self.assertIn('nothing usable',told)
+        self.assertIn('none mentioning the query words',told)
+        self.assertEqual(answer,'I could not find documentation for that.')
         self.assertFalse(self.receipts)
-        self.assertNotIn('James Mason',str(self.model.call_args_list))
-        self.show.assert_called_once_with('Agent',answer)
+        self.assertNotIn('James Mason',told)
 
     def test_refined_query_after_no_hits(self):
         good = ('<a class="result__a" href="'+REPO+'">aliasaf agent installation guide</a>').encode()

@@ -122,11 +122,13 @@ class Upgrade(unittest.TestCase):
             engine.retry(ask,[],self.stop,Mock())
         ask.assert_called_once()
 
-    def test_a_failed_search_is_reported(self):
+    def test_a_failed_search_is_reported_with_its_reason(self):
         with patch('engine.build_opener',side_effect=OSError()):
             with self.assertRaises(ValueError) as caught:
                 engine.search('test')
-        self.assertIn('No relevant results',str(caught.exception))
+        # The reason names the transport that failed, not a vague apology.
+        self.assertIn('nothing usable',str(caught.exception))
+        self.assertIn('duckduckgo.com',str(caught.exception))
         for gone in ('news','feed'):
             self.assertFalse(hasattr(actions,gone))
         with self.assertRaises(ValueError):

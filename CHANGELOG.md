@@ -1,5 +1,17 @@
 # Agent releases
 
+## 1.3.1 · 1 January 2027
+
+- Make web search actually work: ask as an ordinary browser, read both of the
+  search engine's no-JavaScript pages, and take every outbound link rather than
+  one CSS class that the page may have stopped using.
+- Report a failed search with its reason — which host answered what — instead of
+  telling the user to supply a link.
+- Stop giving up after two failed searches. The reason is passed to the model,
+  which rephrases, reads a page it knows, or answers from what it has.
+- A failed lookup no longer replaces the model's answer. Only a failed **change**
+  is held in front of the user, because only a change can silently not happen.
+
 ## 1.3.0 · 1 January 2027
 
 - Probe the running system at startup instead of assuming a distribution.

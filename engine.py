@@ -124,21 +124,34 @@ def chat(base, model, key, messages, tools=None):
     return toolkit.decode(answer)
 
 
+# A page addressed to an ordinary browser, because the endpoint answers a robot
+# name with an empty page. Nothing here decides what to search for.
+BROWSER = ('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) '
+           'Chrome/131.0.0.0 Safari/537.36')
+# The one search engine Agent talks to, in each of its no-JavaScript forms. This
+# is a transport, not a source: no newspaper, feed or region is named here.
+SEARCH = ('https://html.duckduckgo.com/html/', 'https://lite.duckduckgo.com/lite/')
+
+
 class Results(HTMLParser):
-    active = False
+    """Every outbound link on a results page, in the order the page gives them."""
 
     def __init__(self):
         super().__init__()
         self.items = []
+        self.active = False
 
     def handle_starttag(self, tag, attrs):
-        a = dict(attrs)
-        if tag == 'a' and 'result__a' in a.get('class','').split():
-            href = a.get('href','')
-            link = parse_qs(urlsplit(href).query).get('uddg',[href])[0]
-            if link.startswith(('http://','https://')):
-                self.items.append([link,''])
-                self.active = True
+        if tag != 'a':
+            return
+        href = dict(attrs).get('href','')
+        target = parse_qs(urlsplit(href).query).get('uddg',[href])[0]
+        if target.startswith('//'):
+            target = 'https:'+target
+        host = urlsplit(target).hostname or ''
+        if target.startswith(('http://','https://')) and not host.endswith('duckduckgo.com'):
+            self.items.append([target,''])
+            self.active = True
 
     def handle_data(self, data):
         if self.active:
@@ -150,22 +163,44 @@ class Results(HTMLParser):
 
 
 def search(query):
-    req = Request('https://html.duckduckgo.com/html/?'+urlencode({'q':query}),
-                  headers={'User-Agent':runtime.USER_AGENT})
-    parser = Results()
-    try:
-        with build_opener().open(req, timeout=12) as response:
-            parser.feed(response.read(800000).decode(errors='replace'))
-    except (OSError, ValueError):
-        pass
-    if parser.items:
+    """Search the web. A failure is reported with the reason, never guessed at."""
+    problems = []
+    for url in SEARCH:
+        host = urlsplit(url).hostname
+        req = Request(url+'?'+urlencode({'q':query}),headers={
+            'User-Agent':BROWSER,'Accept':'text/html,application/xhtml+xml',
+            'Accept-Language':'*','Referer':'https://duckduckgo.com/'})
+        try:
+            with build_opener().open(req, timeout=20) as response:
+                status = getattr(response,'status',200)
+                body = response.read().decode(errors='replace')
+        except HTTPError as exc:
+            problems.append(f'{host} answered HTTP {exc.code}')
+            continue
+        except (OSError, ValueError) as exc:
+            problems.append(f'{host} could not be reached ({type(exc).__name__})')
+            continue
+        parser = Results()
+        parser.feed(body)
+        if not parser.items:
+            problems.append(f'{host} answered HTTP {status} with no result links'
+                            ' (it may be refusing automated requests or showing a consent page)')
+            continue
         hits = research.relevant(query,'\n\n'.join(title+'\n'+url for url,title in parser.items))
         if hits:
-            return '\n\n'.join(hits.split('\n\n')[:8])
-    raise ValueError('No relevant results. Try a more specific query or the original page.')
+            return '\n\n'.join(hits.split('\n\n'))
+        problems.append(f'{host} returned {len(parser.items)} links but none mentioning the query words')
+    raise ValueError('The search endpoint returned nothing usable: '+'; '.join(problems)+
+                     '. Try different wording, read a page you already know, or answer from memory.')
 
 
 ADMIN = re.compile(r'^\s*sudo\s+(?P<rest>.+)$', re.S)
+
+
+def CHANGES(action):
+    """True when an action is meant to change the machine, so its failure matters."""
+    return action in ('create','mkdir','edit','move','copy','trash','shell','service_action') \
+        or str(action).startswith(mcp.PREFIX)
 BUS = re.compile(r'\b(?:pkexec|doas)\b')
 # No ceiling on what a command may print and no ceiling on how much of a file
 # is read: the model decides what it needs and gets all of it. The only thing
@@ -499,7 +534,6 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
     if planning.needs_system(request,goal) and 'system_info' in names:
         initial.append(dict(action='system_info'))
     opening = bool(initial)
-    misses = 0
     page_failures = []
     while not stop.is_set():
         try:
@@ -540,6 +574,7 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
                 # A successful alternate source can answer a failed web lookup.
                 if successes.intersection({'search','page'}):
                     unresolved = {k:v for k,v in unresolved.items() if k[0] not in ('search','page')}
+                unresolved = {k:v for k,v in unresolved.items() if CHANGES(k[0])}
                 if unresolved:
                     return finish('\n'.join(unresolved.values()))
             if expected and not successes.intersection(expected):
@@ -658,8 +693,6 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
                 return
             runtime.event(action,'success' if ok else 'failed')
             target = (action,task.get('path',task.get('package','')))
-            if action=='search':
-                misses = 0 if ok else misses+1
             if opening and action=='page' and not ok:
                 # Never infer existence, privacy or deletion from a failed request.
                 which = 'the supplied page' if len(supplied)==1 else f'link {len(results)+1}'
@@ -681,7 +714,10 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
             else:
                 failed.add(signature)
                 if not opening or action=='page':
-                    unresolved[target] = f'{title(action)} failed. '+result.removeprefix('Action failed: ')[:500]
+                    unresolved[target] = f'{title(action)} failed. '+result.removeprefix('Action failed: ')
+                # A failed lookup is not a failed change: the model has been told
+                # what happened and its own answer stands. Only an action that
+                # was supposed to change something keeps the failure in front.
             results.append(dict(action=action,success=ok,output=result))
             if opening and action!='page':
                 # Preflight data is for this request only. A failed proposal can be corrected.
@@ -702,8 +738,6 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
                     content[0]['text'] = source+content[0]['text']
                 else:
                     messages[-1] = dict(role='user',content=source+'User request: '+content)
-            elif misses>=2 and not successes.intersection({'search','page'}):
-                return finish('I couldn’t verify this from the search results. Please share a direct link or a more specific name.')
             elif batch:
                 batch.record(messages,results)
             else:
