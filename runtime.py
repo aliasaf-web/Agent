@@ -22,8 +22,6 @@ def read_version(path=None):
 
 VERSION = read_version()
 USER_AGENT = 'AliasafAgent/'+VERSION
-BUDGETS = (8,24,48)
-DEFAULT_BUDGET = 24
 
 
 def sync_directory(directory):
@@ -58,7 +56,7 @@ def write_json(path,data):
 
 
 # Only fixed event names are accepted, never arguments, exception text, paths or chat data.
-EVENTS = frozenset(('start','automatic','allowed','denied','failed','success','stopped','limit',
+EVENTS = frozenset(('start','automatic','allowed','denied','failed','success','stopped',
                     'interrupted','uncaught','unavailable','retry','loop','cancelled'))
 SUBJECTS = frozenset(('app','chat','provider','settings','preview','request','attachments',
     'list','info','find','read','create','mkdir','edit','shell','attached','context','sensitive',

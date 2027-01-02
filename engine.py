@@ -167,12 +167,9 @@ def search(query):
 
 ADMIN = re.compile(r'^\s*sudo\s+(?P<rest>.+)$', re.S)
 BUS = re.compile(r'\b(?:pkexec|doas)\b')
-# A command runs until it finishes or the user stops it. This is only a guard
-# against a runaway that would exhaust memory; it is reported, never silent.
-CEILING = 64 * 1024 * 1024
-# Reading a file that is larger than this in one go would not fit in any model
-# request either, so the model is told the size and the command that would.
-MAX_READ = 16 * 1024 * 1024
+# No ceiling on what a command may print and no ceiling on how much of a file
+# is read: the model decides what it needs and gets all of it. The only thing
+# that ends a command is the command itself or the user pressing Stop.
 
 
 def command_path():
@@ -253,10 +250,6 @@ def shell(command, root, stop, write=True):
                                     return 'Command stopped.'
                             break
                         output.extend(block)
-                        if len(output) > CEILING:
-                            return (f'Command stopped after {CEILING // (1024 * 1024)} MB of output.\n'
-                                    'Redirect it to a file and read part of it if you need more.\n'
-                                    +output[:CEILING].decode(errors='replace'))
             text = f'Exit {proc.returncode}\n'+output.decode(errors='replace')
             if ask and rest and args[0]==ask and proc.returncode in (126,127):
                 text += ('\nThe administrator prompt was dismissed or unavailable,'
@@ -362,10 +355,6 @@ def perform(task, root, stop,automatic=False):
         return 'Created '+str(path.relative_to(root))
     if not path.is_file():
         raise ValueError('Select a regular file')
-    size = path.stat().st_size
-    if size > MAX_READ:
-        raise ValueError(f'This file is {size // (1024 * 1024)} MB. Use read on a smaller file,'
-                         ' or a command such as head, tail or grep to read part of it.')
     return path.read_text(encoding='utf-8',errors='replace')
 
 
@@ -430,9 +419,7 @@ def vague_query(task,request):
 
 
 def run(ask, history, root, approve, show, stop, preferences='', context='',
-        private='', receipts=None, names=None, bundle=None, budget=runtime.DEFAULT_BUDGET,
-        progress=None):
-    budget = max(1,min(max(runtime.BUDGETS),budget))
+        private='', receipts=None, names=None, bundle=None, progress=None):
     if receipts is None:
         receipts = []
     repeats = {}
@@ -451,7 +438,8 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
                    ' Use supplied document text and images directly. Attachments are read-only and separate'
                    ' from the workspace. Use only the attached tool to inspect attached folders, one relevant'
                    ' path at a time. Never use shell or workspace tools to access attachments.')
-    prompt += (f'\nYou can use up to {budget} actions in this request. Track progress and finish early when possible.'
+    prompt += ('\nThere is no limit on how many actions this request may take. Work until it is complete.'
+               ' Track progress and stop when nothing is left to do.'
                ' On a follow-up to interrupted work, use the recorded progress. Do not redo completed changes.'
                ' Use list or find for filenames. Do not use shell to avoid review.')
     if preferences:
@@ -503,15 +491,13 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
     initial = [dict(action='page',url=url) for url in supplied]
     if planning.needs_system(request,goal) and 'system_info' in names:
         initial.append(dict(action='system_info'))
-    if len(initial)>budget:
-        return finish(f'This request exceeds the {budget}-action limit. Split it into smaller groups.')
     opening = bool(initial)
     misses = 0
     page_failures = []
     while not stop.is_set():
         try:
             if opening:
-                # Use the same budget, approvals, stop checks and receipts as model calls.
+                # Use the same approvals, stop checks and receipts as model calls.
                 batch = None
                 tasks = initial
             else:
@@ -568,10 +554,6 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
                 answer += '\n\n'+'\n'.join(page_failures)
             return finish(research.cite(answer,receipts))
 
-        if attempts+len(tasks)>budget:
-            runtime.event('request','limit')
-            return finish(Paused(f'Paused after {attempts} of {budget} actions. '+conversation.summary(receipts)+
-                                 ' Send “continue” to resume with a fresh limit.'))
         # Validate the whole batch before any side effects. Each operation has its own review.
         invalid = None
         for task in tasks:
@@ -617,7 +599,7 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
             repeats[signature] = repeats.get(signature,0)+1
             attempts += 1
             if progress:
-                progress(attempts,budget)
+                progress(attempts)
             try:
                 review = task
                 if action=='previous_result':

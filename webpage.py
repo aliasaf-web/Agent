@@ -9,9 +9,8 @@ import ssl
 from urllib.parse import urlsplit, urlunsplit, urljoin
 
 CHUNK = 65536
-# No wall clock: a page is read until it ends, the user stops it, or the socket
-# itself gives up. MAX_PAGE only keeps one page from filling memory.
-MAX_PAGE = 16_000_000
+# No wall clock and no size ceiling: a page is read until it ends, the user
+# stops it, or the socket itself gives up.
 STOPPED = 'Reading stopped.'
 TOO_SLOW = 'The server stopped sending data.'
 
@@ -181,21 +180,17 @@ def body(response,stop):
             # No incremental reader (or a stub): keep the single-shot contract.
             stream = None
             try:
-                raw.extend(response.read(MAX_PAGE+1))
+                raw.extend(response.read())
             except (TimeoutError,socket.timeout):
                 raise ValueError(TOO_SLOW) from None
             if stop is not None and stop.is_set():
                 raise ValueError(STOPPED)
-            if len(raw)>MAX_PAGE:
-                raise ValueError('This page is too large to read.')
             return bytes(raw)
         if stop is not None and stop.is_set():
             raise ValueError(STOPPED)
         if not block:
             return bytes(raw)
         raw.extend(block)
-        if len(raw)>MAX_PAGE:
-            raise ValueError('This page is too large to read.')
 
 
 def read(url,stop=None):

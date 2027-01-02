@@ -46,15 +46,15 @@ class Test(unittest.TestCase):
         self.stop.set()
         self.assertIsNone(e.run(None,[],self.root,None,None,self.stop))
 
-    def test_budget(self):
-        replies = iter('{"action":"mkdir","path":"step%d"}'%i for i in range(9))
+    def test_no_action_limit(self):
+        # Twenty steps, where the old default stopped at 24 and paused at 8.
+        replies = iter(['{"action":"mkdir","path":"step%d"}'%i for i in range(20)]+['All done'])
         steps = []
         answer = e.run(lambda _:next(replies),[],self.root,lambda t:True,lambda *_:None,
-                       self.stop,budget=8,progress=lambda n,total:steps.append((n,total)))
-        self.assertIn('Paused after 8 of 8',answer)
-        self.assertIn('mkdir × 8',answer)
-        self.assertEqual(steps,[(i,8) for i in range(1,9)])
-        self.assertFalse((self.root/'step8').exists())
+                       self.stop,progress=steps.append)
+        self.assertEqual(answer,'All done')
+        self.assertEqual(steps,list(range(1,21)))
+        self.assertTrue((self.root/'step19').is_dir())
 
     def test_read_loop_stops_early(self):
         receipts = []

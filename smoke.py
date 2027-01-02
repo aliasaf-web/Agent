@@ -642,18 +642,18 @@ with tempfile.TemporaryDirectory() as tmp:
         assert not agent.job and agent.transcript[-1][0]=='Stopped'
     set_mode(1)
     agent.clear()
+    # The step ceiling is gone, and the setting that carried it went with it.
     agent.controls.emit('clicked')
     dialog = agent.win.get_visible_dialog()
-    assert agent.budget_row.get_selected()==1
-    agent.budget_row.set_selected(0)
-    assert json.loads(app.CONFIG.read_text())['action_budget']==8
+    assert not hasattr(agent,'budget_row')
     dialog.force_close()
-    exchange('Make these folders',[call('mkdir',path=f'part{i}') for i in range(9)])
-    assert 'Paused after 8 of 8' in agent.transcript[-1][1]
-    assert agent.history[-1]['interrupted']
-    assert not (Path(tmp)/'part8').exists()
-    exchange('continue',[call('mkdir',path='part8'),'Finished'])
+    assert 'action_budget' not in json.loads(app.CONFIG.read_text())
+    # Nine steps in one reply, more than the old lowest setting, run to the end.
+    exchange('Make these folders',[call('mkdir',path=f'part{i}') for i in range(9)]+
+             ['Nine folders made.'])
     assert (Path(tmp)/'part8').is_dir()
+    assert 'Paused' not in str(agent.transcript)
+    assert not agent.history[-1].get('interrupted')
     assert not (Path(tmp)/'must-not-run').exists()
     print('GTK · Direct pages, clickable citations and chat copy',flush=True)
     agent.clear()

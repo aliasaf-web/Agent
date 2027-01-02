@@ -78,23 +78,25 @@ class Release(unittest.TestCase):
             self.assertNotIn('Errno',engine.failure(exc,self.root))
         self.assertEqual(engine.perform(dict(action='shell',command='pwd',write='false'),self.root,self.stop),'Exit 0\n.\n')
 
-    def test_extended_and_hard_limits(self):
+    def test_no_step_or_batch_limit(self):
         replies = iter([json.dumps(dict(action='mkdir',path=str(i))) for i in range(12)]+['Done'])
         result = engine.run(lambda _:next(replies),[],self.root,lambda _:True,lambda *_:None,self.stop)
         self.assertEqual(result,'Done')
         self.assertEqual(len(list(self.root.iterdir())),12)
-        calls = iter(json.dumps(dict(action='info',path=str(i))) for i in range(50))
-        result = engine.run(lambda _:next(calls),[],self.root,lambda _:True,lambda *_:None,self.stop,budget=999)
-        self.assertIn('48 of 48',result)
+        (self.root/'many').mkdir()
+        calls = iter([json.dumps(dict(action='mkdir',path=f'many/{i}')) for i in range(50)]+['Enough'])
+        result = engine.run(lambda _:next(calls),[],self.root,lambda _:True,lambda *_:None,self.stop)
+        self.assertEqual(result,'Enough')
+        # Fifty steps in one request, where the old ceiling was forty-eight.
+        self.assertEqual(len(list((self.root/'many').iterdir())),50)
 
-    def test_over_budget_batch_never_runs_partially(self):
+    def test_a_batch_of_any_size_runs_whole(self):
         response = engine.toolkit.Batch({},['a','b'],[dict(action='mkdir',path='a'),
                                       dict(action='mkdir',path='b')],False)
-        approve = Mock()
-        answer = engine.run(lambda _:response,[],self.root,approve,Mock(),self.stop,budget=1)
-        self.assertIn('Paused',answer)
-        self.assertFalse((self.root/'a').exists())
-        approve.assert_not_called()
+        approve = Mock(return_value=True)
+        answer = engine.run(lambda _:response,[],self.root,approve,Mock(),self.stop)
+        self.assertTrue((self.root/'a').is_dir() and (self.root/'b').is_dir())
+        self.assertNotIn('Paused',answer)
 
     def test_history_checkpoints(self):
         task = dict(action='edit',path='draft.txt',old='original',new='revised')
@@ -132,12 +134,12 @@ class Release(unittest.TestCase):
     def test_settings_sync_and_cleanup(self):
         cat = providers.Catalogue({})
         path = self.root/'prefs.json'
-        cat.action_budget = 48
+        cat.approval_mode = 'autonomous'
         with patch.object(os,'fsync',wraps=os.fsync) as sync:
             cat.save(path,self.root)
             self.assertGreaterEqual(sync.call_count,2)
-        self.assertEqual(providers.Catalogue(json.loads(path.read_text())).action_budget,48)
-        self.assertEqual(providers.Catalogue(dict(action_budget=-1)).action_budget,24)
+        self.assertEqual(providers.Catalogue(json.loads(path.read_text())).approval_mode,'autonomous')
+        self.assertEqual(providers.Catalogue(dict(approval_mode='nonsense')).approval_mode,'ask')
         old = path.read_bytes()
         with patch.object(os,'replace',side_effect=OSError('No space')):
             with self.assertRaises(OSError):

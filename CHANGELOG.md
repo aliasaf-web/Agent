@@ -29,6 +29,7 @@
 - Remove the news tool, the Google News and BBC feeds and the fixed British region: the model writes the query, chooses the source and reads it.
 - Search with one transport instead of two, and report a failed search instead of falling back to a different engine.
 - Remove the thirty-second wall: a command now runs until it finishes or the user stops it, and its output is kept instead of cut at 16,000 characters.
+- Remove the last ceilings: no cap on how much a command may print, no cap on how much of a file or page is read, and no cap on how many actions one request may take. The "Actions per request" setting is gone with its pause.
 - Inherit the session's real PATH and mount every folder on it read-only, so programs in `/nix`, `/opt`, `/snap`, `/usr/local` or a user prefix are found.
 - Make the whole home folder visible read-only to a confined command, not just the workspace.
 - Accept plain HTTP, any port and addresses on the local network. A local address asks once instead of being refused; a public name that resolves into the private network is still refused as a rewrite.

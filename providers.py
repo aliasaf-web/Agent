@@ -65,8 +65,6 @@ class Catalogue:
     def __init__(self, saved, legacy=()):
         mode = saved.get('approval_mode','balanced')
         self.approval_mode = mode if mode in permissions.MODES else 'ask'
-        budget = saved.get('action_budget')
-        self.action_budget = budget if type(budget) is int and budget in runtime.BUDGETS else runtime.DEFAULT_BUDGET
         self.changed_endpoints = {}
         if isinstance(saved.get('changed_endpoints'),dict):
             for kind,url in saved['changed_endpoints'].items():
@@ -172,7 +170,7 @@ class Catalogue:
         path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
         data = dict(folder=str(folder),active=self.active,stars=self.stars,recent=self.recent,
                     preferences=self.preferences,approval_mode=self.approval_mode,
-                    action_budget=self.action_budget,changed_endpoints=self.changed_endpoints,
+                    changed_endpoints=self.changed_endpoints,
                     providers={pid:{k:p[k] for k in ('url','enabled','stored','manual','models')}
                                for pid,p in self.providers.items()})
         runtime.write_json(path,data)

@@ -278,10 +278,9 @@ class Deadline(unittest.TestCase):
         stub = Mock(spec=['read'])
         stub.read.return_value = b'plain'
         self.assertEqual(webpage.body(stub,None),b'plain')
-        stub.read.return_value = b'x'*9
-        with patch('webpage.MAX_PAGE',8):
-            with self.assertRaises(ValueError):
-                webpage.body(stub,None)
+        # No size ceiling: a large single-shot body comes back whole.
+        stub.read.return_value = b'x'*9_000_000
+        self.assertEqual(len(webpage.body(stub,None)),9_000_000)
 
     @patch('webpage.PublicConnection')
     def test_stop_closes_an_open_read(self,connection):

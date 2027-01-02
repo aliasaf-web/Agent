@@ -368,18 +368,6 @@ class Agent(Adw.Application):
             self.persist()
         mode.connect('notify::selected',change_mode)
         permissions_group.add(mode)
-        budget = Adw.ComboRow(title='Actions per request',
-            subtitle='Agent pauses at the limit. Send “continue” to resume.',
-            model=Gtk.StringList.new([str(n) for n in runtime.BUDGETS]),
-            selected=runtime.BUDGETS.index(self.catalog.action_budget))
-        def change_budget(widget,_):
-            selected = widget.get_selected()
-            if selected<len(runtime.BUDGETS):
-                self.catalog.action_budget = runtime.BUDGETS[selected]
-                self.persist()
-        budget.connect('notify::selected',change_budget)
-        permissions_group.add(budget)
-        self.budget_row = budget
         box.append(permissions_group)
         self.mode_row = mode
         system = Adw.PreferencesGroup(title='This system',
@@ -767,15 +755,14 @@ class Agent(Adw.Application):
         preferences = self.catalog.preferences
         self.job = job = threading.Event()
         self.busy(True)
-        budget = self.catalog.action_budget
         policy = permissions.Policy(self.catalog.approval_mode,self.root,self.policy,
                                     private=bool(items),advice=engine.advice(prompt))
         runtime.event('request','start')
 
-        def progress(number,limit):
+        def progress(number):
             def update():
                 if self.job is job:
-                    self.step = f'Action {number} of {limit} · '
+                    self.step = f'Action {number} · '
             GLib.idle_add(update)
 
         def approve(task):
@@ -856,7 +843,7 @@ class Agent(Adw.Application):
                     session = pv.Session(provider,model,key,tools)
                     outcome = engine.run(session,history,root,approve,show,job,preferences=preferences,
                                          private=private,receipts=receipts,names=tools,bundle=bundle,
-                                         budget=budget,progress=progress)
+                                         progress=progress)
                     answer = outcome
             except HTTPError as e:
                 runtime.event(task['action'] if direct else 'provider','failed')
