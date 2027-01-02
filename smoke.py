@@ -302,6 +302,7 @@ with tempfile.TemporaryDirectory() as tmp:
     agent.clear()
     with patch.object(sandbox,'enabled',return_value=True), \
          patch.object(sandbox,'readonly',return_value=True), \
+         patch.object(sandbox,'wrap',return_value=None), \
          patch.object(app.engine,'chat',
                       side_effect=iter([call('shell',command='sleep 3; echo late',
                                              write='false'),'Done.'])):
@@ -316,7 +317,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 dialog.emit('response','allow')
                 dialog.force_close()
     assert not seen,seen
-    assert 'late' in str(agent.transcript)
+    assert 'late' in str(agent.transcript),agent.transcript
     # A dotfile in your own workspace is an ordinary file, not a reason to ask.
     set_mode(2)
     with patch.object(app.pv,'chat',side_effect=iter([
