@@ -109,7 +109,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert reviewed and (Path(tmp)/'moved.txt').exists() and not (Path(tmp)/'smoke-file.txt').exists()
     assert [title for title,_ in agent.transcript][-2:]==['Move','Agent']
     agent.entry.set_text('tell me how to install chromium')
-    with patch.object(app.pv,'chat',return_value='sudo apt install chromium') as advice:
+    with patch.object(app.pv,'chat',side_effect=[call('system_info'),'sudo apt install chromium']) as advice:
         agent.send()
         reviewed = False
         while agent.job:
@@ -121,7 +121,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 dialog.force_close()
                 reviewed = True
         assert reviewed
-        advice.assert_called_once()
+        assert advice.call_count==2
         # The catalogue is complete; approvals decide what may run. Advice must
         # never turn into a change without one, and no per-distribution tool exists.
         assert 'shell' in str(advice.call_args.args[4])
@@ -213,7 +213,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not agent.policy['local']
     agent.policy['web'] = True
     sample = 'Example headline\n30 Dec 2026 · 21:03 UTC\nDescription\nhttps://example.org/article'
-    app.engine.search = lambda _: sample
+    app.engine.search = lambda _,stop=None: sample
     # One generic search: the model supplies the query, and nothing names a
     # newspaper, a feed or a region on its behalf. A connected model also sees
     # every request: the shortcuts exist only when no model is selected.
@@ -265,7 +265,8 @@ with tempfile.TemporaryDirectory() as tmp:
             ['Apply this file change?'])
     assert article.read_text()=='new sentence'
     exchange('Search for news', [call('search',query='latest news'),'Latest news.'])
-    exchange('Create hello.txt', [call('create',path='hello.txt',content='Hi'),'Saved.'])
+    exchange('Create hello.txt', [call('create',path='hello.txt',content='Hi'),'Saved.'],['Create file?'])
+    agent.policy['confirm_changes'] = False
     assert (Path(tmp)/'hello.txt').read_text()=='Hi'
     set_mode(2)
     exchange('Revise hello.txt', [call('read',path='hello.txt'),
@@ -316,9 +317,9 @@ with tempfile.TemporaryDirectory() as tmp:
                 seen.append(dialog.get_heading())
                 dialog.emit('response','allow')
                 dialog.force_close()
-    assert not seen,seen
+    assert 'Run command?' in seen,seen
     assert 'late' in str(agent.transcript),agent.transcript
-    # A dotfile in your own workspace is an ordinary file, not a reason to ask.
+    # Sensitive paths need review even in the automatic mode.
     set_mode(2)
     with patch.object(app.pv,'chat',side_effect=iter([
             call('create',path='.gitignore',content='build/'),'Saved.'])):
@@ -332,7 +333,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 seen.append(dialog.get_heading())
                 dialog.emit('response','allow')
                 dialog.force_close()
-    assert not seen,seen
+    assert 'Create file?' in seen,seen
     assert (Path(tmp)/'.gitignore').read_text()=='build/'
     # A page on this machine asks once; a public one does not.
     set_mode(1)
@@ -368,6 +369,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for mode,ask in ((1,True),(2,False)):
         set_mode(mode)
         agent.clear()
+        agent.policy['confirm_changes'] = False
         with patch.object(sandbox,'enabled',return_value=True), \
              patch.object(sandbox,'readonly',return_value=True), \
              patch.object(app.engine,'chat',
@@ -404,6 +406,7 @@ with tempfile.TemporaryDirectory() as tmp:
             ('what is installed on this computer','abc-tool --list','false',False),
             ('how do i install vlc on my pc','sudo apt install -y vlc','true',True)):
         agent.clear()
+        agent.policy['confirm_changes'] = False
         with patch.object(sandbox,'enabled',return_value=True), \
              patch.object(sandbox,'readonly',return_value=True), \
              patch.object(app.engine,'chat',
@@ -582,7 +585,8 @@ with tempfile.TemporaryDirectory() as tmp:
     agent.clear()
     agent.set_workspace(Path(tmp))
     agent.entry.set_text('Write progress.txt and summarise it')
-    denied = app.HTTPError('https://example.invalid/',429,'Rate limit',{},None)
+    agent.policy['confirm_changes'] = False
+    denied = app.HTTPError('https://example.invalid/',403,'Rate limit',{},None)
     with patch.object(app.pv,'chat',side_effect=[call('create',path='progress.txt',content='checkpoint'),denied]) as model:
         agent.send()
         while agent.job:
@@ -639,7 +643,9 @@ with tempfile.TemporaryDirectory() as tmp:
         agent.send()
         dialog.emit('response','allow')
         dialog.force_close()
-        assert not agent.job and agent.transcript[-1][0]=='Stopped'
+        while agent.job:
+            context.iteration(True)
+        assert agent.transcript[-1][0]=='Stopped'
     set_mode(1)
     agent.clear()
     # The step ceiling is gone, and the setting that carried it went with it.
@@ -649,6 +655,7 @@ with tempfile.TemporaryDirectory() as tmp:
     dialog.force_close()
     assert 'action_budget' not in json.loads(app.CONFIG.read_text())
     # Nine steps in one reply, more than the old lowest setting, run to the end.
+    agent.policy['confirm_changes'] = False
     exchange('Make these folders',[call('mkdir',path=f'part{i}') for i in range(9)]+
              ['Nine folders made.'])
     assert (Path(tmp)/'part8').is_dir()
@@ -661,7 +668,7 @@ with tempfile.TemporaryDirectory() as tmp:
     question = 'tell me how to install '+repo
     with patch.object(app.engine.webpage,'read',return_value=repo+'\nInstall\nUse the example package.') as page, \
          patch.object(app.engine,'search') as search:
-        exchange(question,[call('search',query='unrelated'), 'Download and install the package.'])
+        exchange(question,[call('page',url=repo), 'Download and install the package.'])
         assert page.call_count==1 and page.call_args.args[0]==repo
         assert page.call_args.args[1] is not None
         search.assert_not_called()
@@ -685,8 +692,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for response in ('cancel','allow'):
         agent.clear()
         command = call('shell',command='sudo dnf install -y mpv')
-        with patch.object(app.pv,'chat',side_effect=['I cannot install software on Linux.',
-                                                     command,'Installed.']) as chat, \
+        with patch.object(app.pv,'chat',side_effect=[command,'The command exited successfully.']) as chat, \
              patch.object(app.engine,'shell',return_value='Exit 0\nComplete!') as run:
             agent.entry.set_text('install light video player on my pc')
             agent.send()
@@ -710,10 +716,10 @@ with tempfile.TemporaryDirectory() as tmp:
                     # Any read-only preflight on the way.
                     dialog.emit('response','allow')
                 dialog.force_close()
-            # The prose claim was not accepted: the model had to run something,
+            # The user reviews the exact operation,
             # and a declined command ends the request instead of being retried.
             assert 'Run command?' in seen,seen
-            assert chat.call_count==(3 if response=='allow' else 2),seen
+            assert chat.call_count==(2 if response=='allow' else 1),seen
             # The catalogue is the same for every request: no installer tool exists.
             assert 'shell' in str(chat.call_args.args[4])
             assert 'propose_install' not in str(chat.call_args.args[4])
@@ -723,7 +729,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert agent.transcript[-1][1]=='Action cancelled.'
             else:
                 assert run.call_args.args[0]=='sudo dnf install -y mpv'
-                assert agent.transcript[-1][1]=='Installed.'
+                assert 'unverified' in agent.transcript[-1][1]
     agent.policy['shell']=False
     with patch.object(app.pv,'chat',return_value=call('shell',command='sudo dnf install -y mpv')), \
          patch.object(app.engine,'shell') as run:

@@ -5,48 +5,50 @@ import json
 import mcp
 
 # No credentials, absolute workspace paths or conversation data in tool schemas.
-SPECS = {
-    'search': ('Find pages on the web. Write the query yourself; choose and read the sources you trust'
+BUILTINS = {
+    'search': ('network','Find pages on the web. Write the query yourself; choose and read the sources you trust'
                ' with page. Nothing is preselected for you.',
                {'query':'Public search terms'}),
-    'page': ('Read a web page with its links, including an address on this machine or this'
+    'page': ('network','Read a web page with its links, including an address on this machine or this'
              ' network. Prefer original sources. Do not repeat a page already supplied as evidence.',
              {'url':'Exact source URL'}),
-    'list': ('List a folder in the workspace.', {'path':'Relative folder or . for the workspace'}),
-    'find': ('Find filenames recursively.', {'path':'Relative folder', 'query':'Name fragment or *.extension'}),
-    'info': ('Inspect file size and modification time.', {'path':'Relative path'}),
-    'read': ('Read text from a workspace file.', {'path':'Relative file path'}),
-    'attached': ('Inspect a folder attached to this message, read-only. List one directory or read one document.',
+    'list': ('read','List a folder in the workspace.', {'path':'Relative folder or . for the workspace'}),
+    'find': ('read','Find filenames recursively.', {'path':'Relative folder', 'query':'Name fragment or *.extension'}),
+    'info': ('read','Inspect file size and modification time.', {'path':'Relative path'}),
+    'read': ('read','Read text from a workspace file.', {'path':'Relative file path'}),
+    'attached': ('read','Inspect a folder attached to this message, read-only. List one directory or read one document.',
                  {'folder_id':'ID from the attached folder','relative':'Use . to list the root or a relative subfolder or file name'}),
-    'mkdir': ('Create one new directory.', {'path':'Relative folder path'}),
-    'create': ('Write a new UTF-8 file without overwriting.', {'path':'Relative file path','content':'Full file text'}),
-    'edit': ('Replace one unique passage of an existing text file. Read the file first.',
+    'mkdir': ('write','Create one new directory.', {'path':'Relative folder path'}),
+    'create': ('write','Write a new UTF-8 file without overwriting.', {'path':'Relative file path','content':'Full file text'}),
+    'edit': ('write','Replace one unique passage of an existing text file. Read the file first.',
              {'path':'Relative file path','old':'Exact original passage','new':'Replacement text'}),
-    'system_info': ('Identify the local system only when relevant to the request.', {}),
-    'shell': ('Run a terminal command on this computer. Set write to false when the command only reads:'
-              ' it then runs where nothing can be written, so it needs no approval. Set write to true when'
-              ' it creates or changes files. Start it with sudo when it needs administrator rights.'
-              ' A sudo line asks the user and the desktop asks for the password.',
-              {'command':'Command to review',
-               'write':'"false" when it only reads, "true" when it changes files'}),
-    'move': ('Move or rename one file or folder in the workspace.',
+    'system_info': ('read','Identify the local system only when relevant to the request.', {}),
+    'shell': ('privileged','Run a command. Set write=false for a read-only check. Request network=true for network or'
+              ' host connectivity. Set checks to a prior step number only when testing its actual effect'
+              ' with a separate read-only command that exits nonzero on mismatch. Use sudo for a single'
+              ' administrator command. Split compound privileged operations into separate calls.',
+              {'command':'Exact command','write':'true or false','network':'true or false',
+               'checks':'Step whose effect this read verifies'}),
+    'move': ('write','Move or rename one file or folder in the workspace.',
              {'path':'Current relative path','to':'New relative path'}),
-    'copy': ('Copy one file or folder in the workspace. The original stays where it is.',
+    'copy': ('write','Copy one file or folder in the workspace. The original stays where it is.',
              {'path':'Relative path to copy','to':'New relative path'}),
-    'trash': ('Recycle one file or folder into the desktop wastebasket, where the user can restore it.',
+    'trash': ('privileged','Recycle one file or folder into the desktop wastebasket, where the user can restore it.',
               {'path':'Relative path to recycle'}),
-    'logs': ('Read the local system log to diagnose a fault. Leave the filter empty for the latest entries.',
-             {'query':'Words to look for, or empty'}),
-    'service_status': ('Check one system service: whether it is running and what it reports.',
+    'logs': ('privileged','Read the local system log to diagnose a fault. Leave the filter empty for the latest entries.',
+             {'query':'Words to look for, or empty','count':'Recent entries to inspect or all'}),
+    'service_status': ('read','Check one system service: whether it is running and what it reports.',
                        {'name':'Service name such as NetworkManager'}),
-    'service_action': ('Ask to start, stop or restart one system service. Only the user can approve the change.',
+    'service_action': ('privileged','Ask to start, stop or restart one system service. Only the user can approve the change.',
                        {'name':'Service name such as NetworkManager','change':'start, stop or restart'}),
-    'previous_result': ('Get the preceding private result when needed for the current follow-up. Requires consent.', {}),
+    'previous_result': ('read','Get the preceding private result when needed for the current follow-up. Requires consent.', {}),
 }
+ACCESS = {name:spec[0] for name,spec in BUILTINS.items()}
+SPECS = {name:spec[1:] for name,spec in BUILTINS.items()}
 FIELDS = {name:set(fields) for name,(_,fields) in SPECS.items()}
 # A field a model may leave out. Omitting it takes the careful reading: a shell
 # command without `write` may change files, so it is reviewed.
-OPTIONAL = {'shell':{'write'}}
+OPTIONAL = {'logs':{'count'},'shell':{'write','network','checks'}}
 
 
 def external():
@@ -119,6 +121,11 @@ def validate(task):
             return mcp.validate(name,{k:v for k,v in task.items() if k!='action'})
         except (ValueError,KeyError) as exc:
             raise ToolError(str(exc)) from None
+    if name=='shell':
+        task = dict(task)
+        for key in ('write','network','checks'):
+            if isinstance(task.get(key),(int,bool)):
+                task[key] = str(task[key]).lower()
     if not all(isinstance(v,str) and '\x00' not in v for v in task.values()):
         raise ToolError('Invalid action arguments')
     optional = OPTIONAL.get(name,set())

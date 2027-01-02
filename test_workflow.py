@@ -71,8 +71,8 @@ class Workflow(unittest.TestCase):
         self.assertIsNone(actions.direct('latest news',connected=True))
         # No news shortcut exists, with or without a model: the model decides what to search.
         self.assertIsNone(actions.direct('latest news',connected=True,quick_web=True))
-        self.assertEqual(actions.direct('/web example',connected=True)['action'],'search')
-        self.assertEqual(actions.direct('show my downloads',connected=True)['action'],'list')
+        self.assertEqual(actions.direct('/web example',connected=True,quick_web=True,shortcuts={'web':'search'})['action'],'search')
+        self.assertIsNone(actions.direct('show my downloads',connected=True))
         # Installing is no longer a shortcut with its own path: the model decides.
         self.assertIsNone(actions.direct('install chromium',connected=True))
         self.assertIsNone(actions.direct('what version?',connected=True))
@@ -201,17 +201,17 @@ class Workflow(unittest.TestCase):
         history = conversation.remember([], 'There is one.',self.receipts)
         self.assertNotIn('private-name',str(history))
 
-    def test_bounded_history(self):
+    def test_complete_history(self):
         log=[]
         for i in range(25):
             log = conversation.remember(log+[dict(role='user',content=str(i))],'a'*1950,[])
-        self.assertEqual(len(log),32)
+        self.assertEqual(len(log),50)
         log[-1]['tool_calls'] = ['do not send']
         sent=conversation.messages(log+[dict(role='user',content='follow up')])
         self.assertEqual(sent[0]['role'],'user')
         self.assertEqual(sent[-1]['content'],'follow up')
         self.assertNotIn('tool_calls',str(sent))
-        self.assertLessEqual(sum(len(x['content']) for x in sent),conversation.MAX_CHARS)
+        self.assertEqual(len(sent),51)
 
     def test_preview_and_apply(self):
         target = self.root/'note'

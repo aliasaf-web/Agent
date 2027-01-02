@@ -25,8 +25,8 @@ class Shape(unittest.TestCase):
         self.assertEqual(args[args.index('--tmpfs')+1],'/tmp')
         self.assertIn(['/usr','/usr'],pairs(args,'--ro-bind'))
         self.assertIn(['HOME','/tmp'],pairs(args,'--setenv'))
-        # The reviewed command keeps its network and its own process group.
-        self.assertNotIn('--unshare-net',args)
+        # The reviewed command uses a private network and its own process group.
+        self.assertIn('--unshare-net',args)
         self.assertIn('--unshare-pid',args)
 
     def test_a_read_only_run_cannot_write_the_workspace(self):

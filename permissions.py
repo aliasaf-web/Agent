@@ -3,6 +3,7 @@ from pathlib import Path
 import re
 from urllib.parse import unquote
 
+import toolkit
 import sandbox
 import webpage
 
@@ -10,25 +11,17 @@ MODES = ('ask','balanced','autonomous')
 LABELS = ('Ask always','Balanced','Autonomous')
 DESCRIPTIONS = (
     'Review each tool request. Files and images you attach are sent when you press Send.',
-    'Allow public research, ordinary reads and creating new files in the workspace. Review edits and terminal commands that change files.',
-    'Also allow edits to ordinary workspace files and terminal commands that change files. Administrator commands and always-reviewed actions still ask.',
+    'Allow research and ordinary reads. With Review changes off, also allow new files, folders and copies.',
+    'With Review changes off, also allow eligible edits, moves and confined write commands.',
 )
 # Distinguish an automatic read from one the user explicitly approved.
 AUTO = object()
-# What a capability can do. A tool that is not classified here is privileged.
-RISK = {
-    'search':'network', 'page':'network',
-    'list':'read', 'find':'read', 'info':'read', 'read':'read', 'attached':'read',
-    'system_info':'read',
-    'previous_result':'read', 'context':'read', 'sensitive':'read',
-    'mkdir':'write', 'create':'write', 'edit':'write', 'move':'write', 'copy':'write',
-    'trash':'privileged', 'logs':'privileged', 'service_action':'privileged',
-    'service_status':'read',
-    'shell':'privileged',
-}
+# Permissions come from the trusted built-in tool definitions. External tools
+# cannot grant themselves a lower risk by advertising a particular name.
+RISK = dict(toolkit.ACCESS,context='read',sensitive='read')
 # Changing files that already exist is a different act from adding new ones.
 FILE_OPS = ('move','copy','trash')
-ADVICE_REASON = 'This request asked for advice, so a change needs review first.'
+CHANGE_REVIEW = 'Review this change. Allowing eligible changes this turn keeps your other permission checks in effect.'
 PRIVATE_NAME = re.compile(
     r'(?:^|[._ -])(?:passw(?:or)?ds?|secrets?|credentials?|api[ _-]?keys?|private[ _-]?keys?|'
     r'access[ _-]?tokens?|tokens?|cookies?(?![ _-]recipes?(?:[._ -]|$))|keyrings?|wallet|id_(?:rsa|dsa|ecdsa|ed25519)|'
@@ -80,6 +73,10 @@ def risk(action):
     return RISK.get(action,'privileged')
 
 
+def network(task):
+    return str(task.get('network','')).casefold() in ('1','yes','true','on')
+
+
 def changes(task):
     """True unless the model explicitly said this command only reads."""
     return str(task.get('write','')).strip().casefold() not in ('false','no','off','0','read')
@@ -97,13 +94,11 @@ def risk_of(task):
 
 class Policy:
     """One decision per action. An empty reason permits automatic execution."""
-    def __init__(self,mode,workspace,settings,private=False,advice=False):
+    def __init__(self,mode,workspace,settings,private=False):
         self.mode = mode
         self.workspace = workspace
         self.settings = settings
         self.private = private
-        # A request for advice raises the review bar. It never removes a tool.
-        self.advice = advice
         self.web_seen = False
 
     def automatic(self,task,direct,root):
@@ -111,17 +106,16 @@ class Policy:
 
     def reason(self,task,direct,root):
         reason = self.basis(task,direct,root)
-        if not self.advice or self.mode not in ('balanced','autonomous'):
-            return reason
-        if risk_of(task) not in ('write','privileged'):
-            return reason
-        return reason or ADVICE_REASON
+        if (not reason and not direct and risk_of(task)=='write' and
+                self.settings.get('confirm_changes',False)):
+            return CHANGE_REVIEW
+        return reason
 
     def basis(self,task,direct,root):
         action = task['action']
         if self.mode not in ('balanced','autonomous'):
             return 'Ask always is selected in Tools and approvals.'
-        if action in ('search','page'):
+        if risk(action)=='network':
             self.web_seen = True
             value = unquote(task.get('url',task.get('query','')))
             if action=='page' and webpage.local(task.get('url','')):
@@ -131,24 +125,25 @@ class Policy:
             if sensitive_text(value) or re.search(r'[\r\n@]|/(?:home|root|Users)/|[a-zA-Z0-9_=-]{80,}',value):
                 return 'The web request may include private information.'
             return ''
-        if action in ('read','list','find','info','attached','context','shell','package_search'):
+        if risk(action) in ('read','privileged') or action=='shell':
             self.private = True
+        if self.web_seen and not direct and action!='sensitive':
+            return 'This step would use local tools after reading external content.'
         if action in ('system_info','service_status'):
             return ''
-        if action=='install':
-            return 'Installing software changes your system.'
         if action=='context':
             return 'The previous result has been kept on this computer.'
         if action=='sensitive':
             return 'This result may contain a credential.'
-        if self.web_seen and not direct:
-            return 'This step would use local tools after reading external content.'
         if action=='shell':
             command = str(task.get('command',''))
             if ADMIN.search(command):
                 return 'An administrator command can change this computer, so it is always reviewed.'
+            plan = task.get('_plan')
+            if network(task) or (plan is not None and not plan[1]) or not sandbox.enabled():
+                return 'This command is unconfined. It can use your files and network.'
             if not changes(task):
-                if sandbox.enabled() and sandbox.readonly():
+                if (plan[3] if plan is not None else sandbox.readonly()):
                     # Nothing is writable, so the kernel rules out a change here.
                     return ''
                 return ('This command claims to read, but this computer cannot confine it,'
@@ -170,6 +165,8 @@ class Policy:
                 path = root/value
                 if not path.is_relative_to(root):
                     return 'This location is outside the selected workspace.'
+                if any(sensitive_name(component) for component in path.relative_to(root).parts):
+                    return 'These items may contain private data.'
                 reason = path_reason(path)
                 if reason:
                     return reason
@@ -193,6 +190,8 @@ class Policy:
         reason = path_reason(path)
         if reason:
             return reason
+        if not direct and any(sensitive_name(part) for part in path.relative_to(root).parts):
+            return 'This location may contain hidden or sensitive data.'
         if action in ('create','edit'):
             if path.suffix.lower() in ('.desktop','.service','.timer','.socket'):
                 return 'This file can affect how applications or services start.'

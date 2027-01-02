@@ -69,7 +69,7 @@ def build(argv,root,binary_path=None,unshare_cgroup=True,read_only=False,path_va
     root = str(Path(root).resolve())
     routing = path(path_value)
     args = [binary_path or binary() or BWRAP]
-    args += list(BASE)
+    args += list(BASE)+['--unshare-net']
     if unshare_cgroup:
         args += list(EXTRA)
     args += ['--cap-drop','ALL','--clearenv','--setenv','PATH',routing,
@@ -78,8 +78,14 @@ def build(argv,root,binary_path=None,unshare_cgroup=True,read_only=False,path_va
         value = os.environ.get(name)
         if value and '\n' not in value and len(value)<=64:
             args += ['--setenv',name,value]
+    # Network and host services require a separate, reviewed host request.
     for item in visible(root,path_value):
+        if item in ('/mnt','/media','/srv','/run','/boot','/var') or Path(item).is_relative_to(Path.home()):
+            continue
         args += ['--ro-bind',item,item]
+    for item in ('/var/lib','/var/cache'):
+        if Path(item).is_dir() and item!=root:
+            args += ['--ro-bind',item,item]
     args += ['--proc','/proc','--dev','/dev','--tmpfs','/tmp',
              '--ro-bind' if read_only else '--bind',root,root,'--chdir',root,'--']
     return args+list(argv)
@@ -149,5 +155,7 @@ def reset():
 def wrap(argv,root,read_only=False,path=None):  # noqa: A002 - the argument names the command PATH
     """Prefix a command with the sandbox, or return None to run it directly."""
     if not enabled():
+        return None
+    if read_only and not readonly():
         return None
     return build(argv,root,binary(),_state.get('cgroup',True),read_only,path)

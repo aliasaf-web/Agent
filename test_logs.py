@@ -112,7 +112,8 @@ class Logs(unittest.TestCase):
     def test_the_whole_log_is_returned(self):
         self.text.write_text(''.join(f'line {number} syslog\n' for number in range(4000)))
         with patch.object(logs,'journal_ok',return_value=False):
-            result = logs.read('')
+            self.assertEqual(len(logs.read('',count='73').splitlines()),74)
+            result = logs.read('',count='all')
         self.assertIn('4000 of the 4000 entries',result)
         self.assertEqual(len(result.splitlines()),4001)
 

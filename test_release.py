@@ -115,11 +115,9 @@ class Release(unittest.TestCase):
         policy = permissions.Policy('balanced',self.root,dict(local=False,shell=True))
         reason = lambda **args:policy.reason(args,False,self.root)
         self.assertFalse(reason(action='create',path='cookie-recipe.txt',content='Mix the flour.'))
-        # No file name is suspicious any more: a cookie file is a file.
-        self.assertFalse(reason(action='read',path='cookies.txt'))
+        self.assertTrue(reason(action='read',path='cookies.txt'))
         self.assertIn('local data',reason(action='search',query='photos'))
         self.assertIn('external content',reason(action='list',path='.'))
-        # The name rule survives only for attachments, which are sent to a provider.
         for name in ('my-cookies.sqlite','cookie.json','.cookie','cookie-recipe.pem','secrets.txt'):
             self.assertTrue(permissions.sensitive_name(name))
 

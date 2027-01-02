@@ -63,13 +63,13 @@ class PermissionTests(unittest.TestCase):
             for mode in pm.MODES:
                 self.assertFalse(self.allow(mode,'read',path=target),target)
                 self.assertFalse(self.allow(mode,'create',path=target),target)
-        # A dotfile in the workspace is an ordinary file: no name decides.
+        # Automatic access to potentially private names requires review.
         (self.root/'team'/'.ssh').mkdir(parents=True)
         for target in ('.env','team/.ssh/id_rsa','credentials.json','api-key.txt','.gitignore'):
             (self.root/target).parent.mkdir(parents=True,exist_ok=True)
             (self.root/target).write_text('x')
             for mode in ('balanced','autonomous'):
-                self.assertTrue(self.allow(mode,'read',path=target),target)
+                self.assertFalse(self.allow(mode,'read',path=target),target)
         self.assertFalse(self.allow('autonomous','edit',path='note.txt',new=''))
         self.assertFalse(self.allow('autonomous','create',path='file.desktop'))
         # An attached file you handed over is readable; its name is not a verdict.
@@ -111,7 +111,7 @@ class PermissionTests(unittest.TestCase):
         with self.confined(False):
             for mode in pm.MODES:
                 self.assertFalse(self.allow(mode,'shell',command='ls',write='false'))
-            self.assertTrue(self.allow('autonomous','shell',command='rm a',write='true'))
+            self.assertFalse(self.allow('autonomous','shell',command='rm a',write='true'))
 
     def test_root_always_asks(self):
         for mode in pm.MODES:
@@ -234,23 +234,23 @@ class CapabilityTests(unittest.TestCase):
         policy = pm.Policy('balanced',self.root,{'shell':True})
         self.assertIn('review',policy.reason(dict(action='not_a_tool'),False,self.root))
 
-    def test_advice_raises_the_review_bar(self):
+    def test_review_changes_raises_the_review_bar(self):
         settings = {'shell':True}
         relaxed = pm.Policy('balanced',self.root,settings)
-        advised = pm.Policy('balanced',self.root,settings,advice=True)
+        advised = pm.Policy('balanced',self.root,dict(settings,confirm_changes=True))
         created = dict(action='create',path='notes.md',content='hello')
         self.assertEqual(relaxed.reason(created,False,self.root),'')
-        self.assertEqual(advised.reason(created,False,self.root),pm.ADVICE_REASON)
+        self.assertEqual(advised.reason(created,False,self.root),pm.CHANGE_REVIEW)
         self.assertEqual(advised.reason(dict(action='read',path='notes.md'),False,self.root),'')
         (self.root/'notes.md').write_text('hello')
         edited = dict(action='edit',path='notes.md',old='hello',new='goodbye',preview='goodbye')
         self.assertEqual(pm.Policy('autonomous',self.root,settings).reason(edited,False,self.root),'')
-        self.assertEqual(pm.Policy('autonomous',self.root,settings,advice=True)
-                         .reason(edited,False,self.root),pm.ADVICE_REASON)
+        self.assertEqual(pm.Policy('autonomous',self.root,dict(settings,confirm_changes=True))
+                         .reason(edited,False,self.root),pm.CHANGE_REVIEW)
         # Ask always already reviews everything, so the advice flag changes nothing.
-        self.assertIn('Ask always',pm.Policy('ask',self.root,settings,advice=True)
+        self.assertIn('Ask always',pm.Policy('ask',self.root,dict(settings,confirm_changes=True))
                       .reason(created,False,self.root))
 
     def test_advice_never_removes_a_tool(self):
-        self.assertEqual(engine.advice('Explain how to install VLC'),True)
+        self.assertEqual(set(engine.available()),set(engine.available(request='Explain how to install VLC')))
         self.assertIn('shell',engine.available(request='Explain how to install VLC'))

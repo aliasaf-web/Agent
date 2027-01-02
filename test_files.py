@@ -127,7 +127,7 @@ class Recycle(Base):
         self.assertIn('already in the wastebasket',str(caught.exception))
 
     def test_a_failed_record_leaves_the_file_alone(self):
-        with patch.object(files.os,'rename',side_effect=OSError(5,'io')):
+        with patch.object(files,'publish',side_effect=OSError(5,'io')):
             with self.assertRaises(OSError):
                 self.prepare(action='trash',path='Report.pdf').apply()
         self.assertTrue(self.doc.exists())
@@ -148,19 +148,18 @@ class Policy(Base):
         for mode in permissions.MODES:
             self.assertTrue(self.reason(mode,action='trash',path='Report.pdf'))
 
-    def test_outside_paths_are_refused_and_dotfiles_are_ordinary(self):
+    def test_outside_paths_and_hidden_files_prompt(self):
         for task in (dict(action='copy',path='../Report.pdf',to='x'),
                      dict(action='copy',path='/etc/passwd',to='x')):
             self.assertTrue(self.reason('autonomous',**task),task)
-        # A dotfile in your own workspace is a file, not a suspicion.
         (self.work/'.ssh').mkdir()
-        self.assertEqual(self.reason('autonomous',action='copy',path='.env',to='x'),'')
-        self.assertEqual(self.reason('autonomous',action='copy',path='Report.pdf',to='.ssh/key'),'')
+        self.assertTrue(self.reason('autonomous',action='copy',path='.env',to='x'))
+        self.assertTrue(self.reason('autonomous',action='copy',path='Report.pdf',to='.ssh/key'))
 
-    def test_advice_raises_the_bar_for_copies(self):
-        policy = permissions.Policy('autonomous',self.work,{'shell':True},advice=True)
+    def test_review_changes_raises_the_bar_for_copies(self):
+        policy = permissions.Policy('autonomous',self.work,{'shell':True,'confirm_changes':True})
         self.assertEqual(policy.reason(dict(action='copy',path='Report.pdf',to='B.pdf'),False,
-                                       self.work),permissions.ADVICE_REASON)
+                                       self.work),permissions.CHANGE_REVIEW)
 
 
 class Integration(Base):

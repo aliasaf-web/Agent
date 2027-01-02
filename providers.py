@@ -1,5 +1,6 @@
 """Provider catalogue, secure key storage and model discovery. No UI dependencies."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import runtime
@@ -71,6 +72,8 @@ class Catalogue:
                 if kind in FIXED and isinstance(url,str) and url!=PRESETS[kind][1]:
                     self.changed_endpoints[kind] = url
         self.preferences = saved.get('preferences','') if isinstance(saved.get('preferences'),str) else ''
+        self.shortcuts = saved.get('shortcuts',{}) if isinstance(saved.get('shortcuts'),dict) else {}
+        self.shortcuts = {k:v for k,v in self.shortcuts.items() if isinstance(v,str)}
         self.search_url = saved.get('search_url','') if isinstance(saved.get('search_url'),str) else ''
         self.providers = {k:spec(k,url) for k,(_,url) in PRESETS.items()}
         self.active = []
@@ -171,7 +174,7 @@ class Catalogue:
         path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
         data = dict(folder=str(folder),active=self.active,stars=self.stars,recent=self.recent,
                     preferences=self.preferences,approval_mode=self.approval_mode,
-                    search_url=self.search_url,
+                    search_url=self.search_url,shortcuts=self.shortcuts,
                     changed_endpoints=self.changed_endpoints,
                     providers={pid:{k:p[k] for k in ('url','enabled','stored','manual','models')}
                                for pid,p in self.providers.items()})
@@ -237,7 +240,7 @@ def request(url,kind,key,payload=None):
     body = None if payload is None else json.dumps(payload).encode()
     req = Request(url,body,headers)
     with build_opener(engine.NoRedirect).open(req,timeout=20 if body is None else 120) as response:
-        return json.loads(response.read(8_000_000))
+        return json.loads(response.read())
 
 
 def discover(p,key):
@@ -249,7 +252,7 @@ def discover(p,key):
     seen = set()
     while True:
         page = url+('?'+urlencode(params) if params else '')
-        if page in seen or len(seen)>=100:
+        if page in seen:
             raise ValueError('Incomplete model list. Try again or enter a model ID.')
         seen.add(page)
         data = request(page,kind,key)
@@ -265,9 +268,6 @@ def discover(p,key):
         else:
             for item in data.get('data',[]):
                 model = item.get('id','')
-                if kind=='openai' and model.startswith(('text-embedding-','whisper-','tts-',
-                        'dall-e-','gpt-image-','omni-moderation-','sora-')):
-                    continue
                 if model:
                     models.add(model)
         if data.get('nextPageToken'):
@@ -282,7 +282,9 @@ def discover(p,key):
 def chat(p,model,key,messages,tools=None):
     if p['kind'] not in ANTHROPIC:
         return engine.chat(p['url'],model,key,messages,tools)
-    payload = dict(model=model,max_tokens=4096,
+    # Messages requires max_tokens. The user can choose it for any compatible server.
+    allowance = os.environ.get('AGENT_ANTHROPIC_MAX_TOKENS','4096')
+    payload = dict(model=model,max_tokens=int(allowance),
                    messages=[m for m in messages if m['role']!='system'])
     system = '\n'.join(m['content'] for m in messages if m['role']=='system')
     if system:

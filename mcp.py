@@ -1,6 +1,9 @@
 """Optional tools from external Model Context Protocol servers. Reviewed like any other."""
 import atexit
 import json
+import threading
+import jsonschema
+from referencing import Registry
 import os
 from pathlib import Path
 import selectors
@@ -35,13 +38,13 @@ def servers():
         data = {}
     found = data.get('servers') if isinstance(data,dict) else None
     result = {}
-    for name,spec in (found or {}).items():
-        if (not isinstance(name,str) or not name.isidentifier() or len(name)>32 or
+    for name,spec in (found if isinstance(found,dict) else {}).items():
+        if (not isinstance(name,str) or not name.isidentifier() or
                 not isinstance(spec,dict) or spec.get('enabled') is False):
             continue
         command = spec.get('command')
-        if (not isinstance(command,list) or not command or len(command)>16 or
-                not all(isinstance(a,str) and a and '\x00' not in a and len(a)<=4096 for a in command)):
+        if (not isinstance(command,list) or not command or
+                not all(isinstance(a,str) and a and '\x00' not in a for a in command)):
             continue
         result[name] = dict(command=command)
     _config['servers'] = result
@@ -80,19 +83,32 @@ class Server:
                                            clientInfo=dict(name='agent',version=runtime.VERSION)))
             self.notify('notifications/initialized')
             listing = self.request('tools/list')
+            cursors = set()
+            while listing.get('nextCursor'):
+                cursor = listing.pop('nextCursor')
+                if cursor in cursors:
+                    raise ValueError('Server repeated its tool cursor.')
+                cursors.add(cursor)
+                page = self.request('tools/list',{'cursor':cursor})
+                listing['tools'].extend(page['tools'])
+                listing['nextCursor'] = page.get('nextCursor')
         except (ValueError,OSError):
             self.stop()
             return False
-        for item in listing.get('tools') or []:
+        offered = listing.get('tools')
+        if not isinstance(offered,list):
+            self.stop()
+            return False
+        for item in offered:
             if not isinstance(item,dict):
                 continue
             name = item.get('name')
-            if (not isinstance(name,str) or not name or len(name)>64 or '__' in name or
+            if (not isinstance(name,str) or not name or '__' in name or
                     '\x00' in name or name in self.tools):
                 continue
             description = item.get('description')
             schema = item.get('inputSchema')
-            self.tools[name] = (description[:400] if isinstance(description,str) and description else
+            self.tools[name] = (description if isinstance(description,str) and description else
                                 'Run '+name+' on the '+self.name+' server.',
                                 schema if isinstance(schema,dict) else {})
         return bool(self.tools)
@@ -151,7 +167,7 @@ class Server:
             if 'error' in message:
                 error = message['error']
                 text = error.get('message') if isinstance(error,dict) else None
-                raise ValueError(str(text or 'The tool reported an error.')[:200])
+                raise ValueError(str(text or 'The tool reported an error.'))
             result = message.get('result')
             return result if isinstance(result,dict) else {}
 
@@ -183,21 +199,53 @@ class Server:
                     pass
 
 
-def sessions():
-    """Running servers, started lazily. A server that cannot start is skipped."""
+_starting = {}
+_lock = threading.Lock()
+
+
+def _connect(name,server):
+    try:
+        ready = server.start()
+    except (OSError,ValueError,TypeError,KeyError,RecursionError):
+        ready = False
+    with _lock:
+        if _starting.get(name) is server:
+            del _starting[name]
+            _sessions[name] = server if ready else None
+        else:
+            ready = False
+    if not ready:
+        server.stop()
+
+
+def discover():
+    """Start independent handshakes. No unresponsive server can delay a chat."""
+    sessions(background=True)
+
+
+def sessions(background=False):
     for name,spec in servers().items():
-        if name in _sessions:
-            continue
-        server = Server(name,spec['command'])
-        _sessions[name] = server if server.start() else None
-    return {name:server for name,server in _sessions.items() if server is not None}
+        with _lock:
+            if name in _sessions or name in _starting:
+                continue
+            server = Server(name,spec['command'])
+            _starting[name] = server
+        if background:
+            threading.Thread(target=_connect,args=(name,server),daemon=True).start()
+        else:
+            _connect(name,server)
+    with _lock:
+        return {name:server for name,server in _sessions.items() if server is not None}
 
 
 def close():
-    for server in _sessions.values():
+    with _lock:
+        opened = list(_sessions.values())+list(_starting.values())
+        _starting.clear()
+        _sessions.clear()
+    for server in opened:
         if server is not None:
             server.stop()
-    _sessions.clear()
 
 
 atexit.register(close)
@@ -235,7 +283,7 @@ def task_preview(task):
     except ValueError:
         return 'External tool request.'
     arguments = {k:v for k,v in task.items() if k!='action'}
-    return (server+' runs '+tool+'\n\n'+json.dumps(arguments,ensure_ascii=True,indent=2)[:4000])
+    return (server+' runs '+tool+'\n\n'+json.dumps(arguments,ensure_ascii=True,indent=2))
 
 
 def validate(name,arguments):
@@ -246,27 +294,19 @@ def validate(name,arguments):
     if found is None:
         raise ValueError('Unknown external tool.')
     schema = found[1]
-    properties = schema.get('properties') if isinstance(schema,dict) else None
-    properties = properties if isinstance(properties,dict) else {}
-    required = schema.get('required') if isinstance(schema,dict) else None
-    required = required if isinstance(required,list) else []
-    if not isinstance(arguments,dict) or len(arguments)>32:
+    if not isinstance(arguments,dict) or 'action' in arguments:
         raise ValueError('Invalid tool arguments.')
-    for key,value in arguments.items():
-        if not isinstance(key,str) or key not in properties:
-            raise ValueError('Unsupported tool argument.')
-        kind = properties[key].get('type') if isinstance(properties[key],dict) else None
-        if kind=='string' and not isinstance(value,str):
-            raise ValueError('Unsupported tool argument.')
-        if kind in ('integer','number') and (not isinstance(value,(int,float)) or isinstance(value,bool)):
-            raise ValueError('Unsupported tool argument.')
-        if kind=='boolean' and not isinstance(value,bool):
-            raise ValueError('Unsupported tool argument.')
-        if isinstance(value,str) and '\x00' in value:
-            raise ValueError('Unsupported tool argument.')
-    for key in required:
-        if key not in arguments:
-            raise ValueError('A required tool argument is missing.')
+    try:
+        validator = jsonschema.validators.validator_for(schema)
+        validator.check_schema(schema)
+        # Never retrieve remote schemas supplied by a tool server.
+        validator(schema,registry=Registry()).validate(arguments)
+    except (jsonschema.ValidationError,jsonschema.SchemaError) as exc:
+        raise ValueError('Invalid tool arguments. '+exc.message) from None
+    except Exception:
+        raise ValueError('Could not validate this tool schema.') from None
+    if any(isinstance(v,str) and '\x00' in v for v in arguments.values()):
+        raise ValueError('Unsupported tool argument.')
     return dict(action=name,**arguments)
 
 
@@ -282,6 +322,10 @@ def call(name,arguments,stop=None):
     for block in blocks if isinstance(blocks,list) else []:
         if isinstance(block,dict) and block.get('type')=='text' and isinstance(block.get('text'),str):
             texts.append(block['text'])
+        elif isinstance(block,dict):
+            texts.append('Non-text tool output · '+str(block.get('type','unknown'))+' (preview unavailable)')
+    if 'structuredContent' in result:
+        texts.append(json.dumps(result['structuredContent'],ensure_ascii=False))
     text = '\n'.join(texts).strip()
     if result.get('isError'):
         raise ValueError(text or 'The tool reported an error.')

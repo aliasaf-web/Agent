@@ -15,7 +15,6 @@ import permissions
 import planning
 import providers
 import toolkit
-import toolkit
 
 REQUEST = 'install light video player on my pc'
 INSTALLERS = ('apt-get install -y mpv','dnf install -y mpv','pacman -S --noconfirm mpv',
@@ -61,19 +60,13 @@ class Planning(unittest.TestCase):
             with self.subTest(request=request):
                 self.assertEqual(set(engine.available(request=request)),every)
 
-    def test_install_intent_is_guidance_only(self):
-        for request in (REQUEST,'Install a browser','Please install a lightweight text editor',
-                        'Get a drawing application installed','install a remote desktop client'):
-            with self.subTest(request=request):
-                self.assertEqual(engine.intent(request),'install')
-                hint = planning.hint(request)
-                self.assertIn('system_info',hint)
-                self.assertNotIn('propose_install',hint)
-        for request in ('How do I install a video player?','Explain how to install VLC',
-                        'Should I install a text editor?'):
-            self.assertTrue(engine.advice(request),request)
-            self.assertIn('advice',planning.hint(request))
-        self.assertEqual(planning.hint('hello'),'')
+    def test_prompt_is_independent_of_request_wording(self):
+        prompts = []
+        for text in (REQUEST, 'How can I do that?', '¿Puedes explicarlo?', 'Hello'):
+            self.assertEqual(self.launch(text,['Which version?']),'Which version?')
+            prompts.append(self.model.call_args.args[0][0]['content'])
+        self.assertEqual(len(set(prompts)),1)
+        self.approve.assert_not_called()
 
     def test_every_installer_reaches_the_model(self):
         """A Fedora or Arch command is no more forbidden than an APT one."""
@@ -83,7 +76,8 @@ class Planning(unittest.TestCase):
                 with patch.object(engine,'shell',return_value='Exit 0\ninstalled') as run:
                     answer = self.launch(REQUEST,[native(dict(action='shell',command=command,write='true')),
                                                   'Done.'])
-                self.assertEqual(answer,'Done.')
+                self.assertIn('unverified',answer)
+                self.assertTrue(answer.endswith('Done.'))
                 run.assert_called_once()
                 self.assertEqual(self.approve.call_args.args[0]['command'],command)
                 self.assertEqual(self.approve.call_args.args[0]['action'],'shell')
@@ -99,12 +93,11 @@ class Planning(unittest.TestCase):
             args,confined,asked,locked = engine.shell_command(
                 'sudo dnf install -y mpv',Path.cwd(),write=True)
             plain = engine.shell_command('ls',Path.cwd(),write=False)
-        self.assertEqual(args,['/usr/bin/pkexec','--disable-internal-agent','/bin/sh','-c',
-                               'dnf install -y mpv'])
+        self.assertEqual(args,['/usr/bin/pkexec','--disable-internal-agent','dnf','install','-y','mpv'])
         self.assertFalse(confined)
         self.assertTrue(asked)
         self.assertFalse(plain[2])
-        self.assertFalse(plain[3])
+        self.assertEqual(plain[3],plain[1] and engine.sandbox.readonly())
 
     def test_a_command_without_the_write_flag_may_change_files(self):
         task = toolkit.validate(dict(action='shell',command='abc-tool --list'))
@@ -129,15 +122,11 @@ class Planning(unittest.TestCase):
         self.assertEqual(args,['/usr/bin/bwrap','x'])
         self.assertTrue(confined)
 
-    def test_a_claim_is_not_an_install(self):
-        """Prose cannot install anything: the model has to run the command."""
-        with patch.object(engine,'shell',return_value='Exit 0\ninstalled') as run:
-            answer = self.launch(REQUEST,['I installed mpv for you.',
-                                          native(dict(action='shell',command='dnf install -y mpv',
-                                                      write='true')),
-                                          'Done.'])
-        self.assertEqual(answer,'Done.')
-        self.assertEqual(self.model.call_count,3)
+    def test_a_probe_is_not_an_install(self):
+        with patch.object(engine,'shell',return_value='Exit 0\\nLinux') as run:
+            answer = self.launch(REQUEST,[native(dict(action='shell',command='uname',write='false')),
+                                          'I installed it for you.'])
+        self.assertIn('No change was verified',answer)
         run.assert_called_once()
 
     def test_a_question_may_look_at_this_machine(self):
@@ -145,44 +134,39 @@ class Planning(unittest.TestCase):
         for request in ('what is installed on this computer','what is my kernel version',
                         'do not install anything, is ffmpeg already here?'):
             with self.subTest(request=request):
-                self.assertTrue(engine.advice(request))
+                self.assertIn('shell',engine.available(request=request))
                 with patch.object(engine,'shell',return_value='Exit 0\nzzz') as run:
                     answer = self.launch(request,[native(dict(action='shell',
                                                               command='pacman -Q',
                                                               write='false')),'Answered.'])
-                self.assertEqual(answer,'Answered.')
+                self.assertTrue(answer.endswith('Answered.'))
                 run.assert_called_once()
                 # And it is silent in Balanced: nothing can be written, nothing changes.
-                policy = permissions.Policy('balanced',Path.cwd(),dict(shell=True),advice=True)
+                policy = permissions.Policy('balanced',Path.cwd(),dict(shell=True,confirm_changes=True))
                 with patch.multiple(permissions.sandbox,enabled=Mock(return_value=True),
                                     readonly=Mock(return_value=True)):
                     self.assertEqual(policy.reason(dict(action='shell',command='pacman -Q',
                                                         write='false'),False,Path.cwd()),'')
 
     def test_advice_asks_before_a_change_instead_of_refusing(self):
-        policy = permissions.Policy('autonomous',Path.cwd(),dict(shell=True),advice=True)
+        policy = permissions.Policy('autonomous',Path.cwd(),dict(shell=True,confirm_changes=True))
         with patch.multiple(permissions.sandbox,enabled=Mock(return_value=True),
                             readonly=Mock(return_value=True)):
-            self.assertIn('advice',policy.reason(dict(action='shell',command='touch a',
+            self.assertIn('Review',policy.reason(dict(action='shell',command='touch a',
                                                       write='true'),False,Path.cwd()))
         task = dict(action='shell',command='sudo apt install -y vlc',write='true')
         self.assertIn('administrator',policy.reason(task,False,Path.cwd()))
         with patch.object(engine,'shell',return_value='Exit 0\n') as run:
             self.launch('How do I install VLC?',[native(task),'Use your software centre.'])
         # The proposal reaches the user's decision instead of being thrown away.
-        self.assertIn(task,[call.args[0] for call in self.approve.call_args_list])
+        self.assertEqual(task['command'],self.approve.call_args.args[0]['command'])
         run.assert_called_once()
 
-    def test_decisions_and_device_context(self):
-        for request in ('Who are you?', 'Explain photosynthesis','Write an email',
-                        'How can I install software on my Windows laptop?',
-                        'Recommend a good film','How to install https://example.org/'):
-            self.assertFalse(planning.needs_system(request,engine.intent(request)),request)
-        for request in (REQUEST,'Which app should I use?', 'Suggest an editor for my computer',
-                        'How do I install software?', 'What is running on this machine?'):
-            self.assertTrue(planning.needs_system(request,engine.intent(request)),request)
-        self.assertIn('create',engine.available(request='Compare these and save a report'))
-        self.assertIn('create',engine.available(request='Which app should I use?'))
+    def test_context_is_requested_by_model(self):
+        with patch.object(engine,'perform',return_value='Device facts') as op:
+            self.assertEqual(self.launch('Check this machine',[native(dict(action='system_info')),'OK']),'OK')
+            op.assert_called_once()
+            self.assertIn('Device facts',str(self.model.call_args.args[0]))
 
     def test_approval_modes(self):
         for mode in permissions.MODES:
@@ -190,7 +174,7 @@ class Planning(unittest.TestCase):
             self.assertFalse(policy.automatic(dict(action='shell',
                                                    command='sudo dnf install -y mpv'),False,Path.cwd()))
             self.assertEqual(policy.automatic(dict(action='shell',command='pwd'),False,Path.cwd()),
-                             mode=='autonomous')
+                             mode=='autonomous' and engine.sandbox.enabled())
 
     def test_native_and_text_schema(self):
         names = engine.available()

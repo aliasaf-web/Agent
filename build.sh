@@ -10,8 +10,8 @@ Package: aliasaf-agent
 Version: $(cat VERSION)
 Architecture: all
 Maintainer: aliasaf-web <aliasaf-web@users.noreply.github.com>
-Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0 (>= 4.12), gir1.2-adw-1 (>= 1.5), ca-certificates, libsecret-tools, pkexec, poppler-utils, python3-pil
-Recommends: gnome-keyring
+Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0 (>= 4.12), gir1.2-adw-1 (>= 1.5), ca-certificates, libsecret-tools, pkexec, poppler-utils, python3-pil, python3-jsonschema, python3-referencing
+Recommends: gnome-keyring, bubblewrap
 Section: utils
 Priority: optional
 Homepage: https://github.com/aliasaf-web/agent

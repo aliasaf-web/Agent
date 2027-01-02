@@ -98,7 +98,7 @@ class Editor:
         body.append(forget)
         row.add_row(Gtk.ListBoxRow(child=ui.padded(body,12),activatable=False,selectable=False))
 
-        def run(op):
+        def run(op,accept_unverified=False):
             old = self.app.catalog.providers[pid]
             entered = key.get_text().strip()
             try:
@@ -133,12 +133,14 @@ class Editor:
                 # Keep an existing key if a replacement fails authentication.
                 models = None
                 problem = ''
-                if op!='save' or draft['enabled']:
+                if op!='save' or draft['enabled'] or entered:
                     try:
                         secret = entered or self.app.keys.read(draft)
                         models = pv.discover(draft,secret)
                     except Exception as exc:
-                        if entered and isinstance(exc,HTTPError) and exc.code==401:
+                        if entered and not accept_unverified:
+                            if op=='save':
+                                return ('unverified',failure(exc))
                             raise
                         problem = failure(exc)
                 note = ''
@@ -159,6 +161,17 @@ class Editor:
                 self.box.set_sensitive(True)
                 if error:
                     status.set_label(error)
+                    return
+                if isinstance(result,tuple):
+                    confirm = Adw.AlertDialog.new('Save an unverified key?',
+                        result[1]+' Saving replaces the key for this provider. Cancel keeps the current key.')
+                    confirm.add_response('cancel','Cancel')
+                    confirm.add_response('save','Save anyway')
+                    confirm.set_default_response('cancel')
+                    confirm.set_close_response('cancel')
+                    confirm.connect('response',lambda _,response:run('save',True) if response=='save' else None)
+                    confirm.present(self.app.win)
+                    status.set_label('The current key is unchanged.')
                     return
                 if op!='test':
                     if op=='refresh':

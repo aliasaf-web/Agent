@@ -1,5 +1,6 @@
 """Live release check against our own public install page. No model or downloads."""
 from pathlib import Path
+import json
 import re
 import sys
 import threading
@@ -12,7 +13,7 @@ import permissions
 url = 'https://github.com/aliasaf-web/agent'
 question = 'tell me how to install '+url
 receipts = []
-model = Mock(return_value='Use the package from the install guide.')
+model = Mock(side_effect=[json.dumps(dict(action='page',url=url)),'Use the package from the install guide.'])
 policy = permissions.Policy('balanced',Path.cwd(),{'shell':False})
 with patch.object(engine,'search') as search:
     answer = engine.run(model,[dict(role='user',content=question)],Path.cwd(),
@@ -20,8 +21,8 @@ with patch.object(engine,'search') as search:
         lambda *_:None,threading.Event(),receipts=receipts)
     search.assert_not_called()
 assert [task for task,_ in receipts]==[dict(action='page',url=url)],answer
-model.assert_called_once()
-text = model.call_args.args[0][-1]['content']
+assert model.call_count==2
+text = receipts[0][1]
 package = re.search(r'sudo apt install \./(aliasaf-agent_[\d.]+_all\.deb)',text)
 assert package, 'Missing installation command in page text'
 assert url+'/raw/refs/heads/main/packages/'+package[1] in text, 'Missing download link'

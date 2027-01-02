@@ -61,23 +61,46 @@ def _office(data,suffix):
     try:
         with ZipFile(BytesIO(data)) as archive:
             info = archive.getinfo(OFFICE[suffix])
-            if info.file_size>8*MB or info.flag_bits & 1:
-                raise ValueError('The document is too large or protected.')
-            xml = archive.read(info)
-        if b'<!DOCTYPE' in xml.upper() or b'<!ENTITY' in xml.upper():
-            raise ValueError('Unsupported document structure.')
-        root = ET.fromstring(xml)
+            if info.flag_bits & 1:
+                raise ValueError('Unlock the document before attaching it.')
+            class Paragraphs:
+                def __init__(self):
+                    self.lines = []
+                    self.current = None
+                    self.in_text = False
+
+                def doctype(self,*args):
+                    raise ValueError('Unsupported document structure.')
+
+                def start(self,tag,attrs):
+                    local = tag.rsplit('}',1)[-1]
+                    if local in ('p','h'):
+                        self.current = []
+                    if local=='t':
+                        self.in_text = True
+
+                def data(self,text):
+                    if self.current is not None and (suffix!='.docx' or self.in_text):
+                        self.current.append(text)
+
+                def end(self,tag):
+                    local = tag.rsplit('}',1)[-1]
+                    if local=='t':
+                        self.in_text = False
+                    if local in ('p','h') and self.current is not None:
+                        self.lines.append(''.join(self.current))
+                        self.current = None
+
+                def close(self):
+                    return '\n'.join(self.lines)
+
+            parser = ET.XMLParser(target=Paragraphs())
+            with archive.open(info) as xml:
+                while chunk := xml.read(65536):
+                    parser.feed(chunk)
+            return parser.close()
     except (BadZipFile,KeyError,ET.ParseError,RuntimeError) as exc:
         raise ValueError('Could not read this document.') from exc
-    lines = []
-    for p in root.iter():
-        if p.tag.rsplit('}',1)[-1] not in ('p','h'):
-            continue
-        if suffix=='.docx':
-            lines.append(''.join(t.text or '' for t in p.iter() if t.tag.endswith('}t')))
-        else:
-            lines.append(''.join(p.itertext()))
-    return '\n'.join(lines)
 
 
 def document(name,data):
@@ -193,7 +216,7 @@ class Bundle:
     def folder_target(self,task):
         item = self.folders.get(task['folder_id'])
         relative = Path(task['relative'])
-        if (item is None or relative.is_absolute() or len(relative.parts)>32 or
+        if (item is None or relative.is_absolute() or
                 not task['relative'].isprintable() or any(p.startswith('.') for p in relative.parts)):
             raise ValueError('Choose a visible file or subfolder within the attached folder.')
         return item,relative

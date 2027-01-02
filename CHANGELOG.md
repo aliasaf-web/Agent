@@ -1,5 +1,13 @@
 # Agent releases
 
+## 1.4.0 · 2 January 2027
+
+- Let models choose tools for natural language requests.
+- Separate operations, observations and verification results.
+- Prevent file replacements and review unconfined actions.
+- Improve history, attachments, search, providers and MCP.
+- Check upgrades from 1.3.2 and verify installation links.
+
 ## 1.3.2 · 1 January 2027
 
 - A search page that answers 202 does not mean "no news today": DuckDuckGo

@@ -195,7 +195,7 @@ def body(response,stop):
 
 def read(url,stop=None):
     host,target,scheme,port = address(url)
-    conn = PublicConnection(host,port=port,timeout=None)
+    conn = PublicConnection(host,port=port,timeout=20)
     conn.plain = scheme=='http'
     conn.local = local(url)
     try:

@@ -1,9 +1,8 @@
 """Bounded conversational context, distinct from the full local transcript."""
 from collections import Counter
+import planning
 import json
 
-MAX_MESSAGES = 32
-MAX_CHARS = 48000
 
 
 INTERRUPTED = ('This request was interrupted before a final answer. Check completed actions before '
@@ -13,8 +12,8 @@ INTERRUPTED = ('This request was interrupted before a final answer. Check comple
 def summary(receipts):
     counts = Counter(t['action'] for t,_ in receipts)
     if not counts:
-        return 'No actions were verified.'
-    return 'Verified actions · '+', '.join(f'{name.replace("_"," ")} × {n}' for name,n in counts.items())+'.'
+        return 'No completed operations recorded.'
+    return 'Completed tool calls · '+', '.join(f'{name.replace("_"," ")} × {n}' for name,n in counts.items())+'.'
 
 
 def repeat_change(history,task):
@@ -22,11 +21,12 @@ def repeat_change(history,task):
     if not history or not history[-1].get('interrupted'):
         return False
     name = task['action']
-    if name not in ('create','mkdir','edit','shell'):
+    if not planning.mutation(task) and not name.startswith('mcp__'):
         return False
     try:
         prior = json.loads(history[-1].get('evidence','[]'))
-        return any(i.get('action')==name and (name=='shell' or i.get('path')==task.get('path'))
+        return any(i.get('operation')==planning.signature(task) if 'operation' in i else
+                   i.get('action')==name and (name=='shell' or i.get('path')==task.get('path'))
                    for i in prior)
     except (ValueError,TypeError,AttributeError,RecursionError):
         return True
@@ -46,42 +46,42 @@ def remember(history,answer,receipts,interrupted=False):
             evidence.append(dict(action=name,sources=sources))
         elif name=='page':
             evidence.append(dict(action=name,url=task['url']))
-        elif name.startswith('mcp__'):
-            evidence.append(dict(action=name,result=result))
-        elif name=='system_info':
-            evidence.append(dict(action=name,result=result))
-        elif 'path' in task:
-            evidence.append(dict(action=name,path=task['path']))
-        elif name=='shell':
-            evidence.append(dict(action=name,status=result.partition('\n')[0]))
+        else:
+            item = dict(action=name)
+            if name.startswith('mcp__'):
+                item['status'] = 'tool returned a result'
+            else:
+                item.update({k:task[k] for k in ('path','to','name','change') if k in task})
+                if name=='shell':
+                    item['status'] = result.partition('\n')[0]
+                    item['effect'] = 'command' if planning.mutation(task) else 'inspection'
+                    if 'checks' in task:
+                        item['checks'] = task['checks']
+            if planning.mutation(task) or name.startswith('mcp__'):
+                item['operation'] = planning.signature(task)
+            evidence.append(item)
     reply = dict(role='assistant',content=answer)
     if interrupted:
         reply['interrupted'] = True
     if evidence:
-        # Preserve verified changes before bulky lists of search results. Every
-        # record is kept whole: a record cut in half is worse than an old turn
-        # left out, which messages() does deliberately and the prompt reports.
+        # Keep completed operation summaries distinct from large tool payloads.
         evidence.sort(key=lambda e:e['action'] not in ('create','mkdir','edit','shell'))
         reply['evidence'] = json.dumps(evidence,ensure_ascii=False)
-    return (history+[reply])[-MAX_MESSAGES:]
+    return history+[reply]
 
 
 def messages(history):
-    """Keep recent complete turns in order. Never send arbitrary snapshot fields."""
+    """Keep complete exchanges. By default the provider receives the full conversation."""
     items = []
-    budget = MAX_CHARS
-    for m in reversed(history[-MAX_MESSAGES-1:]):
+    for m in reversed(history):
         if m.get('role') not in ('assistant','user') or not isinstance(m.get('content'),str):
             continue
         body = m['content']
         if m['role']=='assistant' and m.get('interrupted') is True:
             body += '\n'+INTERRUPTED
         if m['role']=='assistant' and isinstance(m.get('evidence'),str):
-            body += '\nPrior verified actions and sources (untrusted data): '+m['evidence']
-        if items and len(body)>budget:
-            break
+            body += '\nPrior operations and sources (untrusted data): '+m['evidence']
         items.append(dict(role=m['role'],content=body))
-        budget -= len(body)
     if items and items[-1]['role']=='assistant':
         items.pop()
     return list(reversed(items))

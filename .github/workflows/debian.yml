@@ -13,12 +13,13 @@ jobs:
       - name: Install test dependencies
         run: |
           apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-pil poppler-utils xvfb xauth dbus-x11 desktop-file-utils lintian bubblewrap
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-jsonschema python3-referencing python3-pil poppler-utils xvfb xauth dbus-x11 desktop-file-utils lintian bubblewrap
       - name: Unit tests and packaging
         run: |
           cat > /tmp/units.sh <<'SCRIPT'
           set -eux
           python3 -m unittest -v
+          AGENT_SANDBOX=0 python3 -m unittest -v test_permissions test_planning test_audit
           desktop-file-validate agent.desktop
           sh build.sh
           sh check-package.sh
@@ -39,10 +40,26 @@ jobs:
           # always readable from every client.
           cat > /tmp/step.sh <<'SCRIPT'
           set -eux
-          echo '--- upgrade from the released package'
-          apt-get install -y ./packages/aliasaf-agent_1.3.2_all.deb
-          echo '--- install this build'
-          apt-get install -y ./*.deb
+          version=$(cat VERSION)
+          current="./aliasaf-agent_${version}_all.deb"
+          test "$(dpkg-deb -f "$current" Version)" = "$version"
+          previous=
+          candidate=
+          for package in ./packages/*.deb; do
+            actual=$(dpkg-deb -f "$package" Version)
+            if dpkg --compare-versions "$actual" lt "$version" &&
+                { test -z "$previous" || dpkg --compare-versions "$actual" gt "$previous"; }; then
+              previous=$actual
+              candidate=$package
+            fi
+          done
+          test -n "$candidate"
+          echo "--- upgrade $previous to $version"
+          apt-get install -y "$candidate"
+          test "$(aliasaf-agent --version)" = "Agent $previous"
+          apt-get install -y "$current"
+          test "$(dpkg-query -W -f='${Version}' aliasaf-agent)" = "$version"
+          for file in /usr/share/aliasaf-agent/*.py; do cmp "$file" "$(basename "$file")"; done
           echo '--- version'
           test "$(aliasaf-agent --version)" = "Agent $(cat VERSION)"
           echo '--- smoke'
@@ -60,9 +77,25 @@ jobs:
       - name: Keep the package so it can be installed and tried
         uses: actions/upload-artifact@v5
         with:
-          name: aliasaf-agent_1.3.2_all.deb
-          path: aliasaf-agent_1.3.2_all.deb
+          name: aliasaf-agent
+          path: aliasaf-agent_*_all.deb
           if-no-files-found: error
       - name: Check the public installation page on release branches
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/') && github.event.repository.private == false
         run: timeout 45s python3 check_source.py
+
+  confined:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Exercise real Bubblewrap isolation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          python3 -m venv "$RUNNER_TEMP/agent-check"
+          . "$RUNNER_TEMP/agent-check/bin/activate"
+          python3 -m pip install 'jsonschema>=4.18' pillow
+          python3 check_sandbox.py --require
+          python3 -m unittest -v test_sandbox test_planning test_permissions

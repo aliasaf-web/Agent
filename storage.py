@@ -90,7 +90,7 @@ def _checked_cards(data):
     clean = {}
     for index,(role,_) in enumerate(data['log']):
         cards = raw.get(str(index))
-        if role!='You' or not isinstance(cards,list) or not 0<len(cards)<=12:
+        if role!='You' or not isinstance(cards,list) or not cards:
             continue
         if all(isinstance(c,dict) and c.get('kind') in ('image','file','folder') and
                all(isinstance(c.get(k),str) and c[k].isprintable() for k in ('detail','name'))

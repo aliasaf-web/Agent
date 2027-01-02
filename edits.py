@@ -60,6 +60,6 @@ def prepare(root,task):
     after = replaced.encode('utf-8')
     diff = '\n'.join(difflib.unified_diff(text.splitlines(),replaced.splitlines(),
                      fromfile='Original',tofile='Proposed',lineterm=''))
-    if not diff or len(diff)>32000:
-        raise ValueError('Choose a smaller, visible change to review.')
+    if not diff:
+        raise ValueError('The proposed change has no visible difference.')
     return Edit(path,before,after,info,diff)

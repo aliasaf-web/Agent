@@ -14,7 +14,6 @@ PKEXEC = '/usr/bin/pkexec'
 # Checking or changing a service waits as long as the machine needs. Only the
 # probe that decides whether a manager answers here is bounded.
 PROBE = 5
-SHOWN = 4000
 
 
 _PROBE = {}
@@ -111,7 +110,7 @@ def status(name):
     unit = checked(name)
     code,out = _status_of(unit)
     if code in (0,3) and out:
-        return out[:SHOWN]
+        return out
     if code==4 or 'could not be found' in out.casefold() or 'not found' in out.casefold():
         return f'No service called {unit} is installed on this computer.'
     raise ValueError('The service manager refused the request. '+(out[-300:] or 'No detail was given.'))
@@ -127,7 +126,15 @@ def describe(name):
     for line in out.splitlines():
         if line.strip().startswith('Active:'):
             return unit+' · '+active(line)
+    if backend()!='systemd' and out:
+        return unit+' · '+('active' if code==0 else 'inactive' if code==3 else 'unknown')+' · '+out.splitlines()[0]
     return unit
+
+
+def preview(name,change):
+    if change not in CHANGES:
+        raise ValueError('Choose a supported service action.')
+    return f'{change.title()} {checked(name)} · {backend()}\nCurrent state · {describe(name)}'
 
 
 def control(name,change):
@@ -150,4 +157,9 @@ def control(name,change):
         state = describe(unit)
     except (OSError,ValueError):
         state = unit
+    detail = state.partition(' · ')[2]
+    observed = detail.split()[0] if detail else ''
+    wanted = 'inactive' if change=='stop' else 'active'
+    if observed!=wanted:
+        raise ValueError(f'{change.title()} command returned success. Requested state unverified. Observed {state}.')
     return f'{VERBS[change]} {unit}. Now {state}'

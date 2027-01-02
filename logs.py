@@ -4,16 +4,8 @@ from pathlib import Path
 import shutil
 import subprocess
 
-# Any of these is read when no journal answers. Only plain text is ever opened.
-# The last resort is the kernel ring buffer, which needs no file at all.
-TEXT = ('/var/log/syslog','/var/log/messages','/var/log/daemon.log','/var/log/kern.log',
-        '/var/log/system.log','/var/log/current','/var/log/everything/current',
-        '/var/log/nginx/error.log')
-# No ceiling on how many entries come back or how long a line may be: the log
-# is passed on as the machine wrote it. Reading it has no deadline at all; only
-# the once-per-session probe that answers "is there a journal here?" is bounded,
-# so the settings window can never wait on it.
-PROBE = 5
+# A user can choose a plain log on machines without a journal.
+TEXT = tuple(filter(None,os.environ.get('AGENT_LOG_FILES','').split(os.pathsep)))
 
 
 _PROBE = {}
@@ -39,7 +31,7 @@ def journal_ok():
             try:
                 result = subprocess.run([binary,'--no-pager','--quiet','--lines=1'],
                                         stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
-                                        stderr=subprocess.DEVNULL,cwd='/',timeout=PROBE,
+                                        stderr=subprocess.DEVNULL,cwd='/',
                                         env={'LC_ALL':'C','PATH':'/usr/bin:/bin'})
                 _PROBE['ok'] = result.returncode==0
             except (OSError,subprocess.SubprocessError):
@@ -84,16 +76,17 @@ def terms(query):
     """Plain words only. The model cannot hand this code a pattern."""
     words = []
     for word in str(query).split():
-        word = ''.join(char for char in word if char.isprintable())[:64]
+        word = ''.join(char for char in word if char.isprintable())
         if not word:
             continue
         words.append(word.casefold())
     return words
 
 
-def _journal():
+def _journal(count=None):
     try:
-        result = subprocess.run([journal(),'--no-pager','--quiet','--output=short-iso'],
+        result = subprocess.run([journal(),'--no-pager','--quiet','--output=short-iso']+
+                              ([f'--lines={count}'] if count else []),
                                 stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL,encoding='utf-8',errors='replace',
                                 cwd='/',env={'LC_ALL':'C','PATH':'/usr/bin:/bin'})
@@ -121,24 +114,41 @@ def _dmesg():
     return result.stdout,'kernel ring buffer'
 
 
-def _text():
+def _text(count=None):
     for path in texts():
         try:
-            text = path.read_bytes().decode('utf-8',errors='replace')
+            from collections import deque
+            with path.open(encoding='utf-8',errors='replace') as stream:
+                text = ''.join(deque(stream,maxlen=count)) if count else stream.read()
         except OSError:
             continue
         return text,f'{path.name} log'
     return _dmesg()
 
 
-def read(query,stop=None):
+def scope(query,count=''):
+    if not count:
+        return None
+    if count=='all':
+        return None
+    if count.isdecimal() and int(count)>0:
+        return int(count)
+    raise ValueError('Use a positive entry count or all.')
+
+
+def read(query,stop=None,count=''):
+    count = scope(query,count)
+    if stop is not None and stop.is_set():
+        return 'Stopped'
     words = terms(query)
-    body,label = _journal() if journal_ok() else ('','')
+    body,label = _journal(count) if journal_ok() else ('','')
     if stop is not None and stop.is_set():
         return 'Stopped'
     if not body:
-        body,label = _text()
+        body,label = _text(count)
     lines = [line.rstrip() for line in body.splitlines() if line.strip()]
+    if count:
+        lines = lines[-count:]
     if not lines:
         raise ValueError('No readable system log was found on this computer.')
     matched = [line for line in lines if all(word in line.casefold() for word in words)]

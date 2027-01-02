@@ -52,6 +52,8 @@ class Agent(Adw.Application):
         except (OSError, ValueError):
             saved = {}
         self.catalog = pv.Catalogue(saved,(d for _,_,d in storage.items('profiles')))
+        engine.CUSTOM = self.catalog.search_url
+        self.shortcuts = self.catalog.shortcuts
         self.keys = pv.Keyring()
         self.previous = ''
         self.root = Path.home().resolve()
@@ -59,11 +61,15 @@ class Agent(Adw.Application):
             self.root = Path(saved['folder']).resolve()
         self.default_root = self.root
         self.places = {}
-        for name in actions.PLACES:
-            key = 'DIRECTORY_'+('DOWNLOAD' if name=='Downloads' else name.upper())
-            folder = GLib.get_user_special_dir(getattr(GLib.UserDirectory,key))
-            place = Path(folder or Path.home()/name).resolve()
-            self.places[name] = place if place != self.root else self.root/name
+        for entry in GLib.UserDirectory.__enum_values__.values():
+            if entry==GLib.UserDirectory.N_DIRECTORIES:
+                continue
+            folder = GLib.get_user_special_dir(entry)
+            if folder:
+                path = Path(folder).resolve()
+                if path!=Path.home().resolve():
+                    self.places[path.name.casefold()] = path
+        mcp.discover()
         ui.install_style()
         self.win = Adw.ApplicationWindow(application=self,title='Agent',
                     default_width=1040,default_height=700,width_request=380,height_request=450)
@@ -291,7 +297,15 @@ class Agent(Adw.Application):
             self.update_title()
             if row is not self.recent.get_first_child():
                 self.recent.reorder_child_after(row,None)
-        self.flush_chats()
+        if self.job and self.transcript[-1][0].endswith(' results'):
+            if not getattr(self,'pending_flush',0):
+                def flush():
+                    self.pending_flush = 0
+                    self.flush_chats()
+                    return False
+                self.pending_flush = GLib.timeout_add(250,flush)
+        else:
+            self.flush_chats()
         self.filter_recents()
         self.recent_scroll.get_vadjustment().set_value(0)
 
@@ -328,7 +342,7 @@ class Agent(Adw.Application):
     def confirm_history(self,provider):
         dest = pv.identity(provider)
         dialog = Adw.AlertDialog.new('Share previous messages?',
-            'Send recent messages and approved action summaries to '+pv.name(provider)+' at '+provider['url']+
+            'Send conversation messages and action summaries to '+pv.name(provider)+' at '+provider['url']+
             '? Direct local results are excluded. Start fresh to send only your new message.')
         for action,title in [('cancel','Cancel'),('fresh','Start fresh'),('share','Share history')]:
             dialog.add_response(action,title)
@@ -355,7 +369,7 @@ class Agent(Adw.Application):
         view.set_content(Gtk.ScrolledWindow(child=padded(box),vexpand=True,
                                             hscrollbar_policy=Gtk.PolicyType.NEVER))
         permissions_group = Adw.PreferencesGroup(title='Permissions',
-            description='Applies to all chats. Installations, destructive commands and suspected secrets still require approval.')
+            description='Applies to all chats. Administrator and unconfined commands, recycling and suspected secrets require review.')
         index = permissions.MODES.index(self.catalog.approval_mode)
         mode = Adw.ComboRow(title='Approval level',model=Gtk.StringList.new(permissions.LABELS),
                             selected=index,subtitle=permissions.DESCRIPTIONS[index])
@@ -369,34 +383,55 @@ class Agent(Adw.Application):
         mode.connect('notify::selected',change_mode)
         permissions_group.add(mode)
         box.append(permissions_group)
-        engine.CUSTOM = self.catalog.search_url
         search_group = Adw.PreferencesGroup(title='Search',
             description='The app tries a few keyless search pages. Give it one of your own and that is tried first.')
         self.search_row = search = Adw.EntryRow(title='Your own search address (optional)',
-            text=self.catalog.search_url)
+            text=self.catalog.search_url,show_apply_button=True)
         def change_search(widget):
-            self.catalog.search_url = widget.get_text().strip()
+            address = widget.get_text().strip()
+            if address:
+                parts = urlsplit(address)
+                if parts.scheme not in ('http','https') or not parts.hostname or parts.username is not None:
+                    search_group.set_description('Enter an HTTP or HTTPS address without embedded credentials.')
+                    return
+            self.catalog.search_url = address
             engine.CUSTOM = self.catalog.search_url
-            self.persist()
+            search_group.set_description('Search address saved.' if self.persist() else 'Could not save the search address.')
         search.connect('apply',change_search)
         search_group.add(search)
         box.append(search_group)
+        shortcuts = Adw.EntryRow(title='Optional /shortcuts · alias=tool',show_apply_button=True,
+                                  text=', '.join(k+'='+v for k,v in self.shortcuts.items()))
+        def apply_shortcuts(widget):
+            try:
+                aliases = actions.aliases(widget.get_text())
+            except ValueError as exc:
+                search_group.set_description(str(exc))
+                return
+            self.catalog.shortcuts = self.shortcuts = aliases
+            if self.persist():
+                search_group.set_description('Shortcuts saved.')
+        shortcuts.connect('apply',apply_shortcuts)
+        shortcuts.set_tooltip_text('Available tools · '+', '.join(actions.single_input_tools()))
+        search_group.add(shortcuts)
         self.mode_row = mode
         system = Adw.PreferencesGroup(title='This system',
             description='Probed on this computer when this window opens. Nothing here is assumed.')
         system.add(Adw.ActionRow(title='Detected',subtitle=facts.summary()))
         system.add(Adw.ActionRow(title='System services',
-            subtitle=('systemd detected. Agent can check one, and change one only with your approval.'
+            subtitle=(services.backend()+' detected. Agent can check one, and change one only with your approval.'
                       if services.available() else
-                      'No systemd detected, so the service tools are not offered.')))
+                      'No service manager detected, so the service tools are not offered.')))
         system.add(Adw.ActionRow(title='System log',
             subtitle=('Readable: '+logs.source() if logs.available() else
                       'No readable system log was found, so the log tool is not offered.')))
         box.append(system)
         group = Adw.PreferencesGroup(title='This conversation only')
         for key,title,detail in [
+            ('confirm_changes','Review changes','Ask before changes proposed by the model. Turn off to allow automatic changes under your selected approval level.'),
+            ('online','Web access','Allow the search and page tools. Turn off to keep these tools offline. Your chosen provider still receives messages.'),
             ('local','Other personal folders','Allow local listings outside the workspace in Balanced and Autonomous. Results stay on this computer.'),
-            ('web','Quick web results','Show direct search results and headlines for explicit requests without involving your model.'),
+            ('web','Quick web results','Enable your search shortcut without sending the request to a model.'),
             ('shell','Allow terminal and service requests','Turn off to block both. Commands can work outside your folder, and sudo asks for your password.')]:
             toggle = Adw.SwitchRow(title=title,subtitle=detail,active=self.policy[key])
             toggle.connect('notify::active',lambda w,_,k=key:self.policy.update({k:w.get_active()}))
@@ -433,7 +468,7 @@ class Agent(Adw.Application):
         self.transcript = []
         self.copy_chat.set_sensitive(False)
         self.last_direct = ''
-        self.policy = dict(local=False,web=False,shell=True)
+        self.policy = dict(local=False,web=False,shell=True,online=True,confirm_changes=True)
         self.history = []
         self.status.set_label('')
         if self.split.get_collapsed():
@@ -454,7 +489,7 @@ class Agent(Adw.Application):
         self.root = self.default_root = Path(path).resolve()
         self.folder_title()
         self.last_direct = ''
-        self.policy = dict(local=False,web=False,shell=True)
+        self.policy = dict(local=False,web=False,shell=True,online=True,confirm_changes=True)
         self.status.set_label('')
         self.persist()
         if self.active_chat:
@@ -493,6 +528,10 @@ class Agent(Adw.Application):
         GLib.timeout_add(60,reveal)
 
     def closing(self,*_):
+        if self.job:
+            self.send()
+            self.status.set_label('Stopping… Close again after the operation finishes.')
+            return True
         if not self.flush_chats():
             dialog = Adw.AlertDialog.new('Close with unsaved chats?',
                 'Recent changes could not be saved on this computer. Keep Agent open to retry.')
@@ -538,7 +577,7 @@ class Agent(Adw.Application):
         self.status.set_label(self.step+names.get(action,'Working…'))
 
     def review(self,task,decision,job,base,root,direct):
-        if self.job is not job:
+        if self.job is not job or job.is_set():
             return
         action = task['action']
         if action in ('shell','service_action') and not self.policy['shell']:
@@ -554,7 +593,12 @@ class Agent(Adw.Application):
                 prefix = 'This command can create or change files with your permissions.'
             else:
                 prefix = 'This computer cannot confine a read-only command, so it could change files.'
-            notice = prefix+' It can also reach the network. '+notice
+            plan = task.get('_plan')
+            if plan and plan[1]:
+                prefix = 'Confined command. '+('The workspace is read-only.' if plan[3] else prefix)
+                notice = prefix+' No network access. '+notice
+            else:
+                notice = prefix+' Unconfined. It can reach your files and network. '+notice
         elif action=='edit':
             notice = 'Review the removed (−) and added (+) lines. The saved file will be checked. '+notice
         elif action=='context':
@@ -577,7 +621,7 @@ class Agent(Adw.Application):
             notice = ('The system log can contain device names, addresses and user names. '+notice)
         elif action=='service_action':
             notice = ('This changes this computer now. Your desktop may ask you to authenticate. '
-                      'The change is local and verified afterwards.')
+                      'Agent checks the resulting state and shares the result with your model.')
         elif action.startswith(mcp.PREFIX):
             notice = ('This runs a tool from an external server. It is not part of Agent and it can do'
                       ' anything you can. ')+notice
@@ -598,20 +642,23 @@ class Agent(Adw.Application):
         elif action=='service_status':
             preview = task['name']
         elif action=='logs':
-            preview = ('The latest system log entries'+
+            count = logs.scope(task.get('query',''),task.get('count',''))
+            preview = ((f'The latest {count} system log entries' if count else 'All accessible system log entries')+
                        (f' matching “{task.get("query","")}”' if task.get('query') else ''))
         elif action=='system_info':
-            preview = 'Operating system name, version and CPU architecture'
+            preview = engine.perform({'action':'system_info'},root,job)
         elif action=='edit':
             preview = str((root/task['path']).resolve())+'\n\n'+task['preview']
         elif action=='page':
             preview = task['url']
-        elif action in actions.WEB:
-            preview = task['query'] or 'Top headlines'
+        elif action=='search':
+            preview = task['query']
         elif action=='shell':
             preview = str(root)+'\n\n'+json.dumps(task['command'],ensure_ascii=True)
             if engine.elevated(task['command']):
                 preview += '\n\nRuns as administrator. The desktop will ask for your password.'
+                if task.get('_plan'):
+                    preview += '\n'+json.dumps(task['_plan'][0],ensure_ascii=True)
         elif action.startswith(mcp.PREFIX):
             preview = mcp.task_preview(task)
         else:
@@ -626,7 +673,9 @@ class Agent(Adw.Application):
         dialog.set_extra_child(box)
         dialog.add_response('cancel','Cancel')
         dialog.add_response('allow',{'trash':'Recycle',
-                                      'service_action':'Change service'}.get(action,'Allow once'))
+                                      'service_action':task.get('change','Change').title()+' service'}.get(action,'Allow once'))
+        if reason==permissions.CHANGE_REVIEW:
+            dialog.add_response('turn','Allow eligible changes this turn')
         dialog.set_close_response('cancel')
         dialog.set_default_response('cancel')
         if action in ('shell','create','edit','mkdir','trash','service_action'):
@@ -634,9 +683,9 @@ class Agent(Adw.Application):
         def answered(widget,response):
             if self.job is not job or job.is_set() or decision:
                 return
-            if response=='allow':
+            if response in ('allow','turn'):
                 self.activity(action)
-            decision.append(response=='allow')
+            decision.append(response if response in ('allow','turn') else False)
         self.status.set_label(self.step+'Waiting for approval…')
         dialog.connect('response',answered)
         dialog.present(self.win)
@@ -694,13 +743,16 @@ class Agent(Adw.Application):
 
     def send(self,*_,share_with=None,bundle=None):
         if self.job:
-            self.stop_job()
-            self.busy(False)
             if self.preparing:
+                self.stop_job()
+                self.busy(False)
                 self.preparing = False
                 self.status.set_label('Cancelled. Attachments were not sent.')
                 return
-            self.add('Stopped','No further steps will run. Completed changes remain.')
+            if not self.job.is_set():
+                runtime.event('request','stopped')
+                self.job.set()
+                self.status.set_label('Stopping… Waiting for the current operation to settle.')
             return
         if self.entry.tray.pending:
             return
@@ -718,8 +770,11 @@ class Agent(Adw.Application):
             connected = self.catalog.valid(self.catalog.active)
             # A shortcut is only for a request no model can answer. With a model
             # selected, every request goes to it: no phrase decides in advance.
-            task = None if (items or connected) else actions.direct(prompt,quick_web=self.policy['web'])
+            task = None if items else actions.direct(prompt,connected=connected,
+                quick_web=self.policy['web'] and self.policy['online'],shortcuts=self.shortcuts)
             if task:
+                if task['action']=='search' and not (self.policy['web'] and self.policy['online']):
+                    raise ValueError('Enable Web access and Quick web results to use a search shortcut.')
                 task,root = actions.target(task,self.root,self.places)
                 if 'path' in task:
                     task['path'] = str(actions.local_folder(task,root))
@@ -762,13 +817,11 @@ class Agent(Adw.Application):
             self.last_direct = ''
         receipts = []
         declined = False
-        tools = engine.available(bool(private),self.policy['shell'],folders=bool(bundle and bundle.folders),
-                                 request=prompt,attachments=bool(items))
         preferences = self.catalog.preferences
         self.job = job = threading.Event()
         self.busy(True)
-        policy = permissions.Policy(self.catalog.approval_mode,self.root,self.policy,
-                                    private=bool(items),advice=engine.advice(prompt))
+        policy = permissions.Policy(self.catalog.approval_mode,self.root,self.policy.copy(),
+                                    private=bool(items))
         runtime.event('request','start')
 
         def progress(number):
@@ -798,7 +851,9 @@ class Agent(Adw.Application):
                 if job.wait(.1):
                     runtime.event(action,'cancelled')
                     return False
-            allowed = decision[0] and not job.is_set()
+            allowed = bool(decision[0]) and not job.is_set()
+            if allowed and decision[0]=='turn':
+                policy.settings['confirm_changes'] = False
             if not allowed:
                 declined = True
             runtime.event(action,'allowed' if allowed else 'denied')
@@ -807,7 +862,7 @@ class Agent(Adw.Application):
         def show(title,text):
             completed = receipts.copy()
             def update():
-                if self.job is job:
+                if self.job is job and not job.is_set():
                     heading = title
                     if not direct and title in ('Search','Page','Read','Shell','List','Find','Info'):
                         if not engine.result_failed(title.lower(),text):
@@ -824,6 +879,9 @@ class Agent(Adw.Application):
 
         def finish(answer):
             if self.job is job:
+                if job.is_set():
+                    self.add('Stopped','No more steps will run. Check the current state before repeating a change.')
+                    answer = None
                 if not direct:
                     interrupted = not answer or isinstance(answer,engine.Paused)
                     note = answer or ('No final answer. '+conversation.summary(receipts))
@@ -850,6 +908,12 @@ class Agent(Adw.Application):
                         show(task['action'].title(),engine.perform(task,root,job))
                     runtime.event(task['action'],'success')
                     return
+                tools = engine.available(bool(private),policy.settings['shell'],
+                                         folders=bool(bundle and bundle.folders))
+                if not policy.settings['online']:
+                    tools = [name for name in tools if name not in ('page','search')]
+                if job.is_set():
+                    return
                 key = self.keys.read(provider)
                 if not job.is_set():
                     session = pv.Session(provider,model,key,tools)
@@ -861,8 +925,6 @@ class Agent(Adw.Application):
                 runtime.event(task['action'] if direct else 'provider','failed')
                 if direct:
                     show('Source unavailable',f'HTTP {e.code}. Try another source or search term.')
-                elif bundle and bundle.images and e.code in (400,415,422):
-                    show('Provider error',f'HTTP {e.code} · The request was rejected. Check that the model accepts images.')
                 else:
                     show('Provider error',engine.provider_error(e.code))
             except URLError:
