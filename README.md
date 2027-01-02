@@ -96,8 +96,8 @@ Agent stores a thumbnail and a larger processed image locally under `~/.local/sh
 
 - Text and source files support UTF-8 and UTF-16 with a byte order mark. Agent extracts text from PDFs, DOCX and ODT on your computer. For scanned pages or graphics, attach images.
 - Images require a model with vision support. Still PNG, JPEG, WebP and GIF files are resized to fit 2048 × 2048 pixels.
-- Attaching a folder keeps the workspace unchanged. The model initially receives only its name and a temporary identifier. The approval level governs each listing or individual document read. Agent never uploads an entire folder automatically. This tool is read-only. It skips hidden entries and symbolic links, and lists up to 200 entries at a time.
-- Each message accepts up to 12 items, 16 MB per file, 64,000 extracted characters in total and 12 MB of processed images. Providers may impose smaller limits.
+- Attaching a folder keeps the workspace unchanged. The model initially receives only its name and a temporary identifier. The approval level governs each listing or individual document read. Agent never uploads an entire folder automatically. This tool is read-only. It skips hidden entries and symbolic links.
+- Each message accepts any number of items, files of any size and as much extracted text as they hold. Providers may impose smaller limits; when one does, the provider's own error is reported. An image is downscaled to 2,048 pixels on its longest side before it is sent, because that is how an image becomes an API image, not a refusal.
 
 ## Tools and privacy
 
@@ -131,7 +131,7 @@ Agent can offer tools from [Model Context Protocol](https://modelcontextprotocol
 
 Each entry needs `command`, a list of arguments run without a shell. Add `"enabled": false` to keep a server configured but off; the default is on. Set `AGENT_MCP_CONFIG=/dev/null` to ignore the file for one session. Servers start on first use, are stopped when Agent exits, and a server that fails to start is skipped without breaking anything else.
 
-Their tools appear to the model as `mcp__server__tool` with the server's own input schema. Arguments are checked against that schema before anything runs. **Every external tool needs your approval in every mode**, because Agent cannot know what the server does: the dialog names the server, the tool and its arguments, and warns that the code is not part of Agent. Output is capped at 100,000 characters and each call has a 20 second limit. A server runs as you; treat it like any other program you install.
+Their tools appear to the model as `mcp__server__tool` with the server's own input schema. Arguments are checked against that schema before anything runs. **Every external tool needs your approval in every mode**, because Agent cannot know what the server does: the dialog names the server, the tool and its arguments, and warns that the code is not part of Agent. Output arrives whole and a call has no time limit: a server that keeps working is allowed to finish, and Stop ends the wait. A server runs as you; treat it like any other program you install.
 
 ## Files, logs and services
 
@@ -141,7 +141,7 @@ Three families of tools let Agent work on the machine itself. None of them assum
 
 **Recycling is reversible.** Agent follows the freedesktop trash specification: the item goes to `$XDG_DATA_HOME/Trash` (normally `~/.local/share/Trash`) and a `.trashinfo` record keeps its original path and the date, so your file manager can restore it. It is not shredded, and it does not silently disappear.
 
-**Logs.** `logs` reads the system journal when this computer has one, otherwise the first readable log under `/var/log`, and on a machine with no log file at all the kernel ring buffer through `dmesg`. It returns the last 200 entries, filtered by plain words you or the model supply — never a pattern. Reading the log always needs approval, because logs can contain device names, addresses and user names.
+**Logs.** `logs` reads the system journal when this computer has one, otherwise the first readable log under `/var/log`, and on a machine with no log file at all the kernel ring buffer through `dmesg`. It returns every entry, filtered by plain words you or the model supply — never a pattern. Reading the log always needs approval, because logs can contain device names, addresses and user names.
 
 **Services.** Only where the probed init really is systemd. `service_status` runs `systemctl status` without elevation and reports what it says. `service_action` offers `start`, `stop` and `restart`, runs through the desktop authentication dialog, and then checks the state again before claiming success. A cancelled or refused authorisation is reported as cancelled, never as a change. Turning off **Allow terminal and service requests** removes the service change tool as well.
 

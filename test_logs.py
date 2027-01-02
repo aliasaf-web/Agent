@@ -61,21 +61,21 @@ class Logs(unittest.TestCase):
     def test_the_filter_is_a_plain_substring(self):
         with patch.object(logs,'journal_ok',return_value=False):
             result = logs.read('wlan0')
-        self.assertIn('2 of the last 4 entries',result)
+        self.assertIn('2 of the 4 entries',result)
         self.assertIn('device wlan0 connected',result)
         self.assertNotIn('Started Session',result)
 
     def test_two_words_must_both_match(self):
         with patch.object(logs,'journal_ok',return_value=False):
-            self.assertIn('1 of the last 4 entries',logs.read('wlan0 disconnected'))
+            self.assertIn('1 of the 4 entries',logs.read('wlan0 disconnected'))
             missing = logs.read('wlan0 printer')
-        self.assertIn('No entry in the last 4 lines',missing)
+        self.assertIn('No entry in the 4 lines',missing)
         self.assertIn('“printer”',missing)
 
     def test_an_empty_filter_returns_the_latest_entries(self):
         with patch.object(logs,'journal_ok',return_value=False):
             result = logs.read('')
-        self.assertIn('4 of the last 4 entries',result)
+        self.assertIn('4 of the 4 entries',result)
         self.assertIn('eth0 link is up',result)
 
     def test_a_pattern_in_the_query_is_only_text(self):
@@ -93,7 +93,7 @@ class Logs(unittest.TestCase):
         self.assertIn('Started NetworkManager',result)
         command = run.call_args.args[0]
         self.assertEqual(command[0],'/usr/bin/journalctl')
-        self.assertIn('--lines=200',command)
+        self.assertNotIn('--lines',str(command))
         self.assertNotIn('--grep',command)
         self.assertEqual(run.call_args.kwargs['env']['LC_ALL'],'C')
 
@@ -107,18 +107,18 @@ class Logs(unittest.TestCase):
                     patch.object(logs,'journal_ok',return_value=True),runner:
                 result = logs.read('wlan0')
             self.assertIn('syslog log',result)
-            self.assertIn('2 of the last 4 entries',result)
+            self.assertIn('2 of the 4 entries',result)
 
-    def test_output_is_bounded(self):
-        self.text.write_text(''.join(f'line {number} syslog\n' for number in range(400)))
-        with patch.object(logs,'journal_ok',return_value=False),patch.object(logs,'SHOWN',10):
+    def test_the_whole_log_is_returned(self):
+        self.text.write_text(''.join(f'line {number} syslog\n' for number in range(4000)))
+        with patch.object(logs,'journal_ok',return_value=False):
             result = logs.read('')
-        self.assertIn('400 of the last 400 entries',result)
-        self.assertEqual(len(result.splitlines()),11)
+        self.assertIn('4000 of the 4000 entries',result)
+        self.assertEqual(len(result.splitlines()),4001)
 
-    def test_terms_are_plain_and_bounded(self):
+    def test_terms_are_plain(self):
         self.assertEqual(logs.terms('  wlan0\tERROR\n'),['wlan0','error'])
-        self.assertEqual(len(logs.terms(' '.join(str(n) for n in range(20)))),logs.WORDS)
+        self.assertEqual(len(logs.terms(' '.join(str(n) for n in range(20)))),20)
         self.assertEqual(logs.terms('a\x00b c'),['ab','c'])
 
     def test_stop_is_honoured(self):

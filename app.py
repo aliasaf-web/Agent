@@ -220,7 +220,7 @@ class Agent(Adw.Application):
         self.transcript = list(data['log'])
         for index,(title,text) in enumerate(self.transcript):
             self.render_message(title,text,index)
-        self.last_direct = conversation.local_result(self.transcript,engine.LIMIT)
+        self.last_direct = conversation.local_result(self.transcript)
         self.previous = data.get('provider','')
         self.history = list(data.get('history',[]))
         if not self.root.is_dir():
@@ -805,7 +805,7 @@ class Agent(Adw.Application):
                                                              completed,interrupted=True)
                     self.add(heading,text)
                     if direct:
-                        self.last_direct = conversation.local_result(self.transcript,engine.LIMIT)
+                        self.last_direct = conversation.local_result(self.transcript)
                     else:
                         self.status.set_label(self.step+'Thinking…')
             GLib.idle_add(update)
@@ -835,7 +835,7 @@ class Agent(Adw.Application):
                         path = actions.local_folder(task,root)
                         show('Local · '+str(path),actions.listing(path))
                     else:
-                        show(task['action'].title(),engine.perform(task,root,job)[:engine.LIMIT])
+                        show(task['action'].title(),engine.perform(task,root,job))
                     runtime.event(task['action'],'success')
                     return
                 key = self.keys.read(provider)

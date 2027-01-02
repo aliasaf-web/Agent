@@ -9,14 +9,11 @@ import subprocess
 TEXT = ('/var/log/syslog','/var/log/messages','/var/log/daemon.log','/var/log/kern.log',
         '/var/log/system.log','/var/log/current','/var/log/everything/current',
         '/var/log/nginx/error.log')
-LINES = 200
-SHOWN = 120
-TAIL = 262_144
+# No ceiling on how many entries come back or how long a line may be: the log
+# is passed on as the machine wrote it. TIMEOUT and PROBE only bound a call to a
+# program that may never answer.
 TIMEOUT = 20
 PROBE = 5
-WORDS = 8
-LINE = 1000
-RESULT = 20_000
 
 
 _PROBE = {}
@@ -91,15 +88,12 @@ def terms(query):
         if not word:
             continue
         words.append(word.casefold())
-        if len(words)==WORDS:
-            break
     return words
 
 
 def _journal():
     try:
-        result = subprocess.run([journal(),'--no-pager','--quiet','--lines='+str(LINES),
-                                 '--output=short-iso'],
+        result = subprocess.run([journal(),'--no-pager','--quiet','--output=short-iso'],
                                 stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL,encoding='utf-8',errors='replace',
                                 cwd='/',timeout=TIMEOUT,env={'LC_ALL':'C','PATH':'/usr/bin:/bin'})
@@ -130,16 +124,9 @@ def _dmesg():
 def _text():
     for path in texts():
         try:
-            with path.open('rb') as f:
-                f.seek(0,os.SEEK_END)
-                total = f.tell()
-                f.seek(max(0,total-TAIL))
-                raw = f.read(TAIL)
+            text = path.read_bytes().decode('utf-8',errors='replace')
         except OSError:
             continue
-        text = raw.decode('utf-8',errors='replace')
-        if total>TAIL:
-            text = text.partition('\n')[2]
         return text,f'{path.name} log'
     return _dmesg()
 
@@ -154,12 +141,12 @@ def read(query,stop=None):
     lines = [line.rstrip() for line in body.splitlines() if line.strip()]
     if not lines:
         raise ValueError('No readable system log was found on this computer.')
-    matched = [line[:LINE] for line in lines if all(word in line.casefold() for word in words)]
+    matched = [line for line in lines if all(word in line.casefold() for word in words)]
     if not matched:
         if not words:
             raise ValueError('The system log has no recent entries.')
-        return (f'No entry in the last {len(lines)} lines of the {label} mentions '+
+        return (f'No entry in the {len(lines)} lines of the {label} mentions '+
                 ', '.join(f'“{word}”' for word in words)+'.')
-    head = f'The {label}: {len(matched)} of the last {len(lines)} entries'
+    head = f'The {label}: {len(matched)} of the {len(lines)} entries'
     head += (f' match “{str(query).strip()[:80]}”.' if words else '.')
-    return (head+'\n'+'\n'.join(matched[-SHOWN:]))[:RESULT]
+    return head+'\n'+'\n'.join(matched)

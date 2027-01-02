@@ -1,7 +1,7 @@
 """The composer attachment queue. GTK objects stay on the main thread."""
 import threading
 from gi.repository import Gtk, Gdk, GLib, Gio, Pango, GObject, Adw
-from attachments import Item, MAX_ITEMS, IMAGES
+from attachments import Item, IMAGES
 
 
 def sent_card(card,fetch):
@@ -155,9 +155,6 @@ class Tray:
         return True
 
     def image(self,texture):
-        if texture.get_width()*texture.get_height()>32_000_000:
-            self.report('Choose an image up to 32 megapixels.')
-            return
         self.serial += 1
         name = f'Clipboard {self.serial}.png'
         data = texture.save_to_png_bytes().get_data()
@@ -172,9 +169,6 @@ class Tray:
 
     def enqueue(self,loaders):
         if self.working or not loaders:
-            return
-        if len(self.items)+self.pending+len(loaders)>MAX_ITEMS:
-            self.report('Attach up to 12 items per message.')
             return
         epoch = self.epoch
         self.pending += len(loaders)

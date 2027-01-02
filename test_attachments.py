@@ -84,16 +84,16 @@ class AttachmentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             att.Bundle([item])
 
-    def test_limits(self):
-        with self.assertRaises(ValueError):
-            att.Bundle([att.Item.local(self.file)]*(att.MAX_ITEMS+1))
-        self.file.write_text('a'*(att.MAX_TEXT//2+1))
-        with self.assertRaisesRegex(ValueError,'64,000'):
-            att.Bundle([att.Item.local(self.file)]*2)
+    def test_no_item_text_or_size_ceiling(self):
+        # Twenty items, a quarter of a million characters and a 20 MB file all
+        # travel whole: the size the provider accepts is the provider's answer.
+        self.assertEqual(len(att.Bundle([att.Item.local(self.file)]*20).inputs),20)
+        self.file.write_text('a'*250_000)
+        bundle = att.Bundle([att.Item.local(self.file)]*2)
+        self.assertEqual(sum(len(e['text']) for e in bundle.inputs),500_000)
         with self.file.open('wb') as f:
-            f.truncate(att.MAX_BYTES+1)
-        with self.assertRaises(ValueError):
-            att.Item.local(self.file)
+            f.truncate(20*att.MB)
+        self.assertEqual(att.Item.local(self.file).stamp[2],20*att.MB)
 
     def test_no_paths_or_accidental_folder_contents(self):
         bundle = att.Bundle([att.Item.local(self.folder)])

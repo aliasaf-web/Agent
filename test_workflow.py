@@ -180,7 +180,7 @@ class Workflow(unittest.TestCase):
         self.assertNotIn('Article body',str(messages))
 
     def test_private_result_requires_consent(self):
-        private = conversation.local_result([['You','show files'],['Local · folder','private-name']],1000)
+        private = conversation.local_result([['You','show files'],['Local · folder','private-name']])
         self.assertIn('private-name',private)
         self.approve.return_value = False
         def ask(messages):

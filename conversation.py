@@ -90,11 +90,11 @@ def messages(history):
     return list(reversed(items))
 
 
-def local_result(log,limit):
+def local_result(log):
     """Recover a single private result without silently adding it to model history."""
     if len(log)<2 or log[-2][0]!='You':
         return ''
     title,text = log[-1]
     if title in ('Search','Read','Find','Info','Mkdir') or title.startswith('Local · '):
-        return (log[-2][1]+'\n'+title+'\n'+text)[:limit]
+        return log[-2][1]+'\n'+title+'\n'+text
     return ''

@@ -59,7 +59,7 @@ def serve():
                 time.sleep(5)
                 reply = dict(result=dict(content=[dict(type='text',text='late')]))
             elif name=='big':
-                reply = dict(result=dict(content=[dict(type='text',text='x'*(mcp.MAX_RESULT+50))]))
+                reply = dict(result=dict(content=[dict(type='text',text='x'*100050)]))
             else:
                 reply = dict(error=dict(code=-32602,message='Unknown tool'))
         elif method is not None and ident is not None:
@@ -151,19 +151,18 @@ class External(unittest.TestCase):
         self.assertEqual(engine.perform(dict(action='mcp__fake__echo',text='ok'),self.root,self.stop),
                          'echo: ok')
 
-    def test_stop_and_timeout_are_reported(self):
+    def test_stop_is_reported_and_nothing_else_interrupts(self):
         stop = threading.Event()
         stop.set()
         with self.assertRaises(ValueError) as caught:
             engine.perform(dict(action='mcp__fake__slow'),self.root,stop)
         self.assertIn('stopped',str(caught.exception))
-        with self.assertRaises(ValueError) as caught:
-            mcp.call('mcp__fake__slow',{},timeout=0.2)
-        self.assertIn('did not answer',str(caught.exception))
+        # A tool that takes five seconds is not cut off: there is no clock.
+        self.assertEqual(mcp.call('mcp__fake__slow',{}),'late')
 
-    def test_output_is_capped(self):
+    def test_output_arrives_whole(self):
         result = engine.perform(dict(action='mcp__fake__big'),self.root,self.stop)
-        self.assertEqual(len(result),mcp.MAX_RESULT)
+        self.assertEqual(len(result),100050)
 
     def test_titles_are_readable_in_the_transcript(self):
         self.assertEqual(engine.title('mcp__fake__echo'),'Fake · echo')

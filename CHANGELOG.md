@@ -30,6 +30,10 @@
 - Search with one transport instead of two, and report a failed search instead of falling back to a different engine.
 - Remove the thirty-second wall: a command now runs until it finishes or the user stops it, and its output is kept instead of cut at 16,000 characters.
 - Remove the last ceilings: no cap on how much a command may print, no cap on how much of a file or page is read, and no cap on how many actions one request may take. The "Actions per request" setting is gone with its pause.
+- Attachments carry any number of items, files of any size and unlimited extracted text; the item, byte, character, pixel and combined-image ceilings are gone.
+- An external tool call has no time limit and its output is not cut: a server that keeps working finishes, and Stop ends the wait.
+- Tool results, page text and the private result carried to a follow-up are no longer trimmed at 16,000 characters before the model sees them.
+- The log tool returns the whole log, not the last 200 entries cut to 20,000 characters, and an attached folder lists every entry.
 - Inherit the session's real PATH and mount every folder on it read-only, so programs in `/nix`, `/opt`, `/snap`, `/usr/local` or a user prefix are found.
 - Make the whole home folder visible read-only to a confined command, not just the workspace.
 - Accept plain HTTP, any port and addresses on the local network. A local address asks once instead of being refused; a public name that resolves into the private network is still refused as a rewrite.

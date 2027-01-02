@@ -5,15 +5,14 @@ import os
 from pathlib import Path
 import selectors
 import subprocess
-import time
 
 import runtime
 
 PREFIX = 'mcp__'
 PROTOCOL = '2024-11-05'
-TIMEOUT = 20
-MAX_LINE = 1_000_000
-MAX_RESULT = 100_000
+# No per-call clock and no ceiling on what a tool may return: a server that
+# keeps working is allowed to keep working, and its answer arrives whole. Stop
+# ends the wait.
 _config = {}
 _sessions = {}
 
@@ -113,18 +112,15 @@ class Server:
             payload['params'] = params
         self.send(payload)
 
-    def line(self,deadline,stop=None):
+    def line(self,stop=None):
         while b'\n' not in self.buffer:
             if stop is not None and stop.is_set():
                 raise ValueError('The tool was stopped.')
-            left = deadline-time.monotonic()
-            if left<=0:
-                raise ValueError('The tool server did not answer in time.')
             if self.proc is None or self.proc.stdout is None:
                 raise ValueError('The tool server is not running.')
             with selectors.DefaultSelector() as selector:
                 selector.register(self.proc.stdout,selectors.EVENT_READ)
-                if not selector.select(min(left,.2)):
+                if not selector.select(.2):
                     continue
             try:
                 chunk = os.read(self.proc.stdout.fileno(),65536)
@@ -133,22 +129,19 @@ class Server:
             if not chunk:
                 raise ValueError('The tool server closed the connection.')
             self.buffer.extend(chunk)
-            if len(self.buffer)>MAX_LINE:
-                raise ValueError('The tool server sent too much data.')
         line,_,rest = bytes(self.buffer).partition(b'\n')
         self.buffer = bytearray(rest)
         return line
 
-    def request(self,method,params=None,timeout=TIMEOUT,stop=None):
+    def request(self,method,params=None,stop=None):
         self.ids += 1
         ident = self.ids
         payload = dict(jsonrpc='2.0',id=ident,method=method)
         if params is not None:
             payload['params'] = params
         self.send(payload)
-        deadline = time.monotonic()+timeout
         while True:
-            line = self.line(deadline,stop)
+            line = self.line(stop)
             try:
                 message = json.loads(line)
             except ValueError:
@@ -269,8 +262,6 @@ def validate(name,arguments):
             raise ValueError('Unsupported tool argument.')
         if kind=='boolean' and not isinstance(value,bool):
             raise ValueError('Unsupported tool argument.')
-        if isinstance(value,str) and ('\x00' in value or len(value)>MAX_RESULT):
-            raise ValueError('Unsupported tool argument.')
         if isinstance(value,str) and '\x00' in value:
             raise ValueError('Unsupported tool argument.')
     for key in required:
@@ -279,13 +270,13 @@ def validate(name,arguments):
     return dict(action=name,**arguments)
 
 
-def call(name,arguments,stop=None,timeout=TIMEOUT):
+def call(name,arguments,stop=None):
     """Run one external tool and return its text. Errors stay plain and short."""
     server_name,tool = split(name)
     server = sessions().get(server_name)
     if server is None:
         raise ValueError('The tool server is not available.')
-    result = server.request('tools/call',dict(name=tool,arguments=arguments),timeout=timeout,stop=stop)
+    result = server.request('tools/call',dict(name=tool,arguments=arguments),stop=stop)
     blocks = result.get('content')
     texts = []
     for block in blocks if isinstance(blocks,list) else []:
@@ -293,7 +284,7 @@ def call(name,arguments,stop=None,timeout=TIMEOUT):
             texts.append(block['text'])
     text = '\n'.join(texts).strip()
     if result.get('isError'):
-        raise ValueError((text[:500] or 'The tool reported an error.'))
+        raise ValueError(text or 'The tool reported an error.')
     if not text:
         return 'The tool returned no text.'
-    return text[:MAX_RESULT]
+    return text
