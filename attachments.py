@@ -11,9 +11,8 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile, BadZipFile
 
 MB = 1024 * 1024
-MAX_ITEMS = 12
-MAX_BYTES = 16*MB
-MAX_TEXT = 64000
+# No ceiling on how many items, how large a file, how many pixels or how much
+# text a request may carry. What the provider accepts is the provider's answer.
 IMAGES = {'.png','.jpg','.jpeg','.webp','.gif'}
 OFFICE = {'.docx':'word/document.xml','.odt':'content.xml'}
 READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -27,10 +26,7 @@ def _bytes(fd):
     if not stat.S_ISREG(os.fstat(fd).st_mode):
         raise ValueError('Choose a regular file.')
     with os.fdopen(fd,'rb',closefd=False) as stream:
-        data = stream.read(MAX_BYTES+1)
-    if len(data)>MAX_BYTES:
-        raise ValueError('Choose a file up to 16 MB.')
-    return data
+        return stream.read()
 
 
 def _image(data):
@@ -40,10 +36,6 @@ def _image(data):
         raise ValueError('Image support is missing. Install python3-pil and reopen Agent.') from exc
     try:
         with Image.open(BytesIO(data),formats=['PNG','JPEG','WEBP','GIF']) as original:
-            if original.width*original.height>32_000_000:
-                raise ValueError('Choose an image up to 32 megapixels.')
-            if getattr(original,'is_animated',False):
-                raise ValueError('Choose a still image.')
             original.thumbnail((2048,2048))
             image = ImageOps.exif_transpose(original).convert('RGBA')
         # Re-encode pixels without EXIF metadata. Keep text screenshots lossless where possible.
@@ -93,7 +85,7 @@ def document(name,data):
     if suffix=='.pdf':
         try:
             result = subprocess.run(['/usr/bin/pdftotext','-enc','UTF-8','-','-'],input=data,
-                                    capture_output=True,timeout=15,check=True)
+                                    capture_output=True,check=True)
             text = result.stdout.decode('utf8')
         except (OSError,subprocess.SubprocessError) as exc:
             raise ValueError('Could not extract PDF text. Check the file and password protection.') from exc
@@ -136,8 +128,8 @@ class Item:
             raise ValueError('Choose an ordinary file or folder with a readable name.')
         if stat.S_ISDIR(info.st_mode):
             return cls(name,'folder',path,_stamp(info))
-        if not stat.S_ISREG(info.st_mode) or info.st_size>MAX_BYTES:
-            raise ValueError('Choose regular files up to 16 MB each.')
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError('Choose regular files.')
         item = cls(name,'file',path,_stamp(info))
         if path.suffix.lower() in IMAGES:
             return cls(name,'image',path,item.stamp,*_image(item.read()))
@@ -163,12 +155,11 @@ class Item:
 
 class Bundle:
     def __init__(self,items):
-        if not items or len(items)>MAX_ITEMS:
-            raise ValueError('Attach up to 12 items per message.')
+        if not items:
+            raise ValueError('Choose at least one item to attach.')
         self.inputs = []
         self.folders = {}
         self.images = []
-        total = pixels = 0
         for item in items:
             entry = dict(name=item.name,kind=item.kind)
             if item.kind=='folder':
@@ -176,9 +167,6 @@ class Bundle:
                 self.folders[key] = item
                 entry['folder_id'] = key
             elif item.kind=='image':
-                pixels += len(item.image)
-                if pixels>12*MB:
-                    raise ValueError('Send fewer images together. The combined image limit is 12 MB.')
                 self.images.append((item.mime,base64.b64encode(item.image).decode('ascii')))
                 entry['image_number'] = len(self.images)
             else:
@@ -186,9 +174,6 @@ class Bundle:
                     text = document(item.name,item.read())
                 except (ValueError,OSError) as exc:
                     raise ValueError(f'{item.name} · {exc}') from exc
-                total += len(text)
-                if total>MAX_TEXT:
-                    raise ValueError('Attachments exceed 64,000 text characters. Send a shorter selection.')
                 entry['text'] = text
             self.inputs.append(entry)
 
@@ -236,9 +221,7 @@ class Bundle:
                             names.append(file.name+'/')
                         elif file.is_file(follow_symlinks=False):
                             names.append(file.name)
-                        if len(names)>=200:
-                            break
-                return json.dumps(dict(entries=sorted(names),limit_reached=len(names)==200),ensure_ascii=False)
+                return json.dumps(dict(entries=sorted(names)),ensure_ascii=False)
             if relative.suffix.lower() in IMAGES:
                 raise ValueError('Ask the user to attach the image directly.')
             return document(relative.name,_bytes(fd))

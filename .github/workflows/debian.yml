@@ -13,26 +13,56 @@ jobs:
       - name: Install test dependencies
         run: |
           apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-pil poppler-utils xvfb xauth dbus-x11 desktop-file-utils lintian
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-pil poppler-utils xvfb xauth dbus-x11 desktop-file-utils lintian bubblewrap
       - name: Unit tests and packaging
         run: |
-          set -eu
-          python3 -m unittest -v > /tmp/agent-tests 2>&1 || { cat /tmp/agent-tests; exit 1; }
-          cat /tmp/agent-tests
-          if grep -q 'skipped=' /tmp/agent-tests; then exit 1; fi
+          cat > /tmp/units.sh <<'SCRIPT'
+          set -eux
+          python3 -m unittest -v
           desktop-file-validate agent.desktop
           sh build.sh
           sh check-package.sh
           lintian --allow-root ./*.deb
+          SCRIPT
+          if ! bash /tmp/units.sh > /tmp/units.log 2>&1; then
+            tail -n 60 /tmp/units.log
+            detail=$(grep -A20 -E '^(FAIL|ERROR):' /tmp/units.log | head -40 | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=unit tests::$detail"
+            exit 1
+          fi
+          tail -n 5 /tmp/units.log
+          ! grep -q 'skipped=' /tmp/units.log
       - name: Upgrade and exercise the installed app
         run: |
-          set -eu
-          apt-get install -y ./packages/aliasaf-agent_1.2.0_all.deb
+          # Run the checks from a script so `set -e` really stops at the first
+          # failure, and publish the tail as an annotation: the job log is not
+          # always readable from every client.
+          cat > /tmp/step.sh <<'SCRIPT'
+          set -eux
+          echo '--- upgrade from the released package'
+          apt-get install -y ./packages/aliasaf-agent_1.3.2_all.deb
+          echo '--- install this build'
           apt-get install -y ./*.deb
+          echo '--- version'
           test "$(aliasaf-agent --version)" = "Agent $(cat VERSION)"
-          GTK_A11Y=none GSK_RENDERER=cairo timeout 60s xvfb-run -a dbus-run-session -- python3 smoke.py
-      - name: Simulate requested software with the real local APT lists
-        run: timeout 90s python3 check_plans.py
+          echo '--- smoke'
+          GTK_A11Y=none GSK_RENDERER=cairo timeout 300s xvfb-run -a dbus-run-session -- python3 -u smoke.py
+          SCRIPT
+          if ! bash /tmp/step.sh > /tmp/step.log 2>&1; then
+            tail -n 40 /tmp/step.log
+            detail=$(tail -n 20 /tmp/step.log | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=installed app::$detail"
+            exit 1
+          fi
+          tail -n 5 /tmp/step.log
+      - name: Verify the reviewed shell is confined when this runner allows it
+        run: timeout 60s python3 check_sandbox.py
+      - name: Keep the package so it can be installed and tried
+        uses: actions/upload-artifact@v5
+        with:
+          name: aliasaf-agent_1.3.2_all.deb
+          path: aliasaf-agent_1.3.2_all.deb
+          if-no-files-found: error
       - name: Check the public installation page on release branches
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/') && github.event.repository.private == false
         run: timeout 45s python3 check_source.py

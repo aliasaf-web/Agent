@@ -2,13 +2,16 @@
 from dataclasses import dataclass
 import json
 
+import mcp
+
 # No credentials, absolute workspace paths or conversation data in tool schemas.
 SPECS = {
-    'search': ('Find evidence by subject. Prefer a supplied URL over general search.',
+    'search': ('Find pages on the web. Write the query yourself; choose and read the sources you trust'
+               ' with page. Nothing is preselected for you.',
                {'query':'Public search terms'}),
-    'page': ('Read a public HTTPS page with its links. Prefer original sources. Do not repeat a page already supplied as evidence.',
+    'page': ('Read a web page with its links, including an address on this machine or this'
+             ' network. Prefer original sources. Do not repeat a page already supplied as evidence.',
              {'url':'Exact source URL'}),
-    'news': ('Look up recent headlines with dates and links.', {'query':'Topic, or empty for top stories'}),
     'list': ('List a folder in the workspace.', {'path':'Relative folder or . for the workspace'}),
     'find': ('Find filenames recursively.', {'path':'Relative folder', 'query':'Name fragment or *.extension'}),
     'info': ('Inspect file size and modification time.', {'path':'Relative path'}),
@@ -20,38 +23,82 @@ SPECS = {
     'edit': ('Replace one unique passage of an existing text file. Read the file first.',
              {'path':'Relative file path','old':'Exact original passage','new':'Replacement text'}),
     'system_info': ('Identify the local system only when relevant to the request.', {}),
-    'package_search': ('Search local repository names and descriptions. Use a few purpose or feature keywords.',
-                       {'query':'Short search terms'}),
-    'propose_install': ('Offer one repository package in the local review dialog. Only the user can approve installation. Call alone.',
-                        {'package':'One exact package name without options or version',
-                         'reason':'One short sentence explaining how it fits the request, up to 280 characters'}),
-    'package_status': ('Check an installed software package and available local updates.',
-                       {'package':'Exact repository package name'}),
-    'shell': ('Run a user-requested unprivileged terminal command. Never elevate or install software.',
-              {'command':'Command to review'}),
+    'shell': ('Run a terminal command on this computer. Set write to false when the command only reads:'
+              ' it then runs where nothing can be written, so it needs no approval. Set write to true when'
+              ' it creates or changes files. Start it with sudo when it needs administrator rights.'
+              ' A sudo line asks the user and the desktop asks for the password.',
+              {'command':'Command to review',
+               'write':'"false" when it only reads, "true" when it changes files'}),
+    'move': ('Move or rename one file or folder in the workspace.',
+             {'path':'Current relative path','to':'New relative path'}),
+    'copy': ('Copy one file or folder in the workspace. The original stays where it is.',
+             {'path':'Relative path to copy','to':'New relative path'}),
+    'trash': ('Recycle one file or folder into the desktop wastebasket, where the user can restore it.',
+              {'path':'Relative path to recycle'}),
+    'logs': ('Read the local system log to diagnose a fault. Leave the filter empty for the latest entries.',
+             {'query':'Words to look for, or empty'}),
+    'service_status': ('Check one system service: whether it is running and what it reports.',
+                       {'name':'Service name such as NetworkManager'}),
+    'service_action': ('Ask to start, stop or restart one system service. Only the user can approve the change.',
+                       {'name':'Service name such as NetworkManager','change':'start, stop or restart'}),
     'previous_result': ('Get the preceding private result when needed for the current follow-up. Requires consent.', {}),
 }
 FIELDS = {name:set(fields) for name,(_,fields) in SPECS.items()}
+# A field a model may leave out. Omitting it takes the careful reading: a shell
+# command without `write` may change files, so it is reviewed.
+OPTIONAL = {'shell':{'write'}}
 
 
-def definitions(names,anthropic=False):
-    tools = []
-    for name in names:
+def external():
+    """Tools from configured MCP servers. A broken config must never break Agent."""
+    try:
+        return mcp.specs()
+    except (OSError,ValueError,RuntimeError):
+        return {}
+
+
+def names():
+    return list(SPECS)+[name for name in external() if name not in SPECS]
+
+
+def schema(name):
+    """The advertised input schema. Built-ins are flat strings; external tools keep theirs."""
+    if name in SPECS:
         description,fields = SPECS[name]
-        schema = dict(type='object',additionalProperties=False,required=list(fields),
-                      properties={k:dict(type='string',description=v) for k,v in fields.items()})
+        required = [k for k in fields if k not in OPTIONAL.get(name,set())]
+        return description,dict(type='object',additionalProperties=False,required=required,
+                                properties={k:dict(type='string',description=v) for k,v in fields.items()})
+    found = external().get(name)
+    if found is None:
+        raise KeyError(name)
+    description,advertised = found
+    if not isinstance(advertised,dict) or not advertised:
+        advertised = dict(type='object',properties={})
+    advertised = dict(advertised)
+    advertised.setdefault('type','object')
+    return description,advertised
+
+
+def definitions(offered,anthropic=False):
+    tools = []
+    for name in offered:
+        description,input_schema = schema(name)
         if anthropic:
-            tools.append(dict(name=name,description=description,input_schema=schema))
+            tools.append(dict(name=name,description=description,input_schema=input_schema))
         else:
-            tools.append(dict(type='function',function=dict(name=name,description=description,parameters=schema)))
+            tools.append(dict(type='function',function=dict(name=name,description=description,
+                                                            parameters=input_schema)))
     return tools
 
 
-def text_protocol(names):
+def text_protocol(offered):
     lines = ['Return normal text to answer. For a tool, return ONLY one JSON object in one of these formats.']
-    for name in names:
-        description,fields = SPECS[name]
-        lines.append(json.dumps(dict(action=name,**fields))+' '+description)
+    for name in offered:
+        description,input_schema = schema(name)
+        properties = input_schema.get('properties') if isinstance(input_schema.get('properties'),dict) else {}
+        example = {key:(value.get('type','string') if isinstance(value,dict) else 'string')
+                   for key,value in properties.items()}
+        lines.append(json.dumps(dict(action=name,**example))+' '+description)
     return '\n'.join(lines)
 
 
@@ -60,13 +107,25 @@ class ToolError(ValueError):
 
 
 def validate(task):
-    if not isinstance(task,dict) or not all(isinstance(v,str) and '\x00' not in v for v in task.values()):
+    if not isinstance(task,dict):
         raise ToolError('Invalid action arguments')
     name = task.get('action')
-    if name not in FIELDS or set(task) != FIELDS[name] | {'action'}:
+    if not isinstance(name,str):
+        raise ToolError('Invalid action arguments')
+    if name not in FIELDS:
+        if not name.startswith(mcp.PREFIX):
+            raise ToolError('Unsupported action or arguments')
+        try:
+            return mcp.validate(name,{k:v for k,v in task.items() if k!='action'})
+        except (ValueError,KeyError) as exc:
+            raise ToolError(str(exc)) from None
+    if not all(isinstance(v,str) and '\x00' not in v for v in task.values()):
+        raise ToolError('Invalid action arguments')
+    optional = OPTIONAL.get(name,set())
+    if not FIELDS[name]-optional <= set(task)-{'action'} or set(task)-{'action'}-optional - FIELDS[name]:
         raise ToolError('Unsupported action or arguments')
-    if any(not task[k].strip() for k in FIELDS[name] if k not in ('content','new')
-           and not (name=='news' and k=='query')):
+    if any(not task[k].strip() for k in FIELDS[name]-optional if k not in ('content','new')
+           and not (name=='logs' and k=='query')):
         raise ToolError('A required argument is empty.')
     return task
 
@@ -94,10 +153,16 @@ def decode(message,anthropic=False):
     """Keep native call IDs and provider-specific metadata for the tool reply."""
     content = message.get('content')
     if anthropic:
-        calls = [b for b in content if b.get('type')=='tool_use']
-        text = '\n'.join(b['text'] for b in content if b.get('type')=='text')
+        # Compatible gateways sometimes send a bare string or no content at all.
+        if not isinstance(content,list):
+            content = [dict(type='text',text=content)] if isinstance(content,str) else []
+        blocks = [b for b in content if isinstance(b,dict)]
+        calls = [b for b in blocks if b.get('type')=='tool_use']
+        text = '\n'.join(b.get('text','') for b in blocks
+                          if b.get('type')=='text' and isinstance(b.get('text'),str))
     else:
         calls = message.get('tool_calls')
+        calls = calls if isinstance(calls,list) else []
         text = content if isinstance(content,str) else ''
     if not calls:
         if not text.strip():

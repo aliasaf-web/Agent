@@ -34,7 +34,7 @@ class Presentation(TestCase):
         self.assertIn('<a href="https://example.org/?a=1&amp;b=2">example</a>',rendered)
         self.assertNotIn('<a ',fmt.inline('[text](file:///etc)'))
 
-    def test_preserve_news(self):
+    def test_preserve_dated_result(self):
         story = 'Title\n30 Dec 2026 · 21:03 UTC\nSummary\nhttps://example.org/story'
         self.assertEqual(list(fmt.stories(story)),[
             ('Title','30 Dec 2026 · 21:03 UTC','Summary','https://example.org/story')])

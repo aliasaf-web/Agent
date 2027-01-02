@@ -69,11 +69,13 @@ class Workflow(unittest.TestCase):
 
     def test_compatibility_paths(self):
         self.assertIsNone(actions.direct('latest news',connected=True))
-        self.assertEqual(actions.direct('latest news',connected=True,quick_web=True)['action'],'news')
+        # No news shortcut exists, with or without a model: the model decides what to search.
+        self.assertIsNone(actions.direct('latest news',connected=True,quick_web=True))
         self.assertEqual(actions.direct('/web example',connected=True)['action'],'search')
         self.assertEqual(actions.direct('show my downloads',connected=True)['action'],'list')
-        self.assertEqual(actions.direct('install chromium',connected=True)['action'],'install')
-        self.assertEqual(actions.direct('what version?','chromium',connected=True)['package'],'chromium')
+        # Installing is no longer a shortcut with its own path: the model decides.
+        self.assertIsNone(actions.direct('install chromium',connected=True))
+        self.assertIsNone(actions.direct('what version?',connected=True))
 
     @patch('engine.build_opener')
     def test_native_chain(self,op):
@@ -142,7 +144,7 @@ class Workflow(unittest.TestCase):
         self.approve.assert_not_called()
 
     def test_unsupported_native_calls(self):
-        for obj in [native(('install',dict(package='foo'))),
+        for obj in [native(('install',dict(package='foo'))),native(('propose_install',dict(package='foo'))),
                     native(('read',dict(path='notes',action='list'))),
                     native(('create',dict(path='a'))),native(('read',dict(path=123)))]:
             with self.assertRaises(toolkit.ToolError):
@@ -160,7 +162,7 @@ class Workflow(unittest.TestCase):
         names = engine.available(False,False)
         self.assertNotIn('shell',names)
         self.assertNotIn('previous_result',names)
-        self.launch('Hello',Mock(return_value=toolkit.decode(native(('shell',dict(command='false'))))),names=names)
+        self.launch('Hello',Mock(return_value=toolkit.decode(native(('shell',dict(command='false',write='false'))))),names=names)
         self.approve.assert_not_called()
 
     @patch('engine.search',return_value='A useful source\nhttps://example.org/a')
@@ -170,7 +172,7 @@ class Workflow(unittest.TestCase):
                         toolkit.decode(native(('page',dict(url='https://example.org/a')))),
                         'See [the article](https://example.org/a).'])
         answer = self.launch('Research the question',lambda m:next(replies))
-        read.assert_called_once_with('https://example.org/a')
+        read.assert_called_once_with('https://example.org/a',self.stop)
         self.assertIn('https://example.org/a',answer)
         saved = conversation.remember([dict(role='user',content='Find sources')],answer,self.receipts)
         messages = conversation.messages(saved+[dict(role='user',content='Compare the first two')])
@@ -178,7 +180,7 @@ class Workflow(unittest.TestCase):
         self.assertNotIn('Article body',str(messages))
 
     def test_private_result_requires_consent(self):
-        private = conversation.local_result([['You','show files'],['Local · folder','private-name']],1000)
+        private = conversation.local_result([['You','show files'],['Local · folder','private-name']])
         self.assertIn('private-name',private)
         self.approve.return_value = False
         def ask(messages):
@@ -268,10 +270,16 @@ class Workflow(unittest.TestCase):
         with self.assertRaises(ValueError):
             webpage.read('https://example.org/story')
 
-    def test_non_public_pages_rejected(self):
-        for url in ('file:///tmp/data','http://example.org','https://user@example.org','https://example.org:8443'):
+    def test_only_web_addresses_are_accepted(self):
+        # Plain HTTP, other ports and a local address are all readable now; a
+        # credential in the URL is not.
+        for url in ('file:///tmp/data','https://user:pass@example.org','gopher://example.org'):
             with self.assertRaises(ValueError):
                 webpage.address(url)
+        self.assertEqual(webpage.address('http://example.org')[2:],('http',80))
+        self.assertEqual(webpage.address('https://example.org:8443/x')[3],8443)
+        # A public name that resolves into this network is still refused unless
+        # the user confirmed that address itself.
         with patch('webpage.socket.getaddrinfo',return_value=[(None,('127.0.0.1',443))]), \
                 patch('webpage.socket.create_connection') as connect:
             with self.assertRaises(ValueError):

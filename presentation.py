@@ -14,7 +14,7 @@ def transcript_text(log):
             output.append('Sources\n'+'\n'.join(extra))
         pending.clear()
     for title,text in log:
-        if title in ('Search results','News results'):
+        if title=='Search results':
             pending.extend(url for *_,url in stories(text) if url)
         elif title=='Page results':
             first = text.partition('\n')[0]

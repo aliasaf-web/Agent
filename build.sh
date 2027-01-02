@@ -10,7 +10,7 @@ Package: aliasaf-agent
 Version: $(cat VERSION)
 Architecture: all
 Maintainer: aliasaf-web <aliasaf-web@users.noreply.github.com>
-Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0 (>= 4.12), gir1.2-adw-1 (>= 1.5), ca-certificates, libsecret-tools, pkexec, apt, poppler-utils, python3-pil
+Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0 (>= 4.12), gir1.2-adw-1 (>= 1.5), ca-certificates, libsecret-tools, pkexec, poppler-utils, python3-pil
 Recommends: gnome-keyring
 Section: utils
 Priority: optional
@@ -18,7 +18,7 @@ Homepage: https://github.com/aliasaf-web/agent
 Description: General-purpose AI assistant
  Chat with a configured model and review its proposed actions.
 CONTROL
-for file in VERSION runtime.py planning.py permissions.py attachments.py attachment_ui.py research.py webpage.py toolkit.py edits.py conversation.py app.py engine.py actions.py packages.py storage.py interface.py presentation.py providers.py provider_ui.py; do
+for file in VERSION runtime.py facts.py sandbox.py mcp.py planning.py permissions.py attachments.py attachment_ui.py research.py webpage.py toolkit.py edits.py files.py logs.py services.py conversation.py app.py engine.py actions.py storage.py interface.py presentation.py providers.py provider_ui.py; do
   install -Dm644 "$file" "$stage/usr/share/aliasaf-agent/$file"
 done
 printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 -E -s -B /usr/share/aliasaf-agent/app.py "$@"' > "$stage/usr/bin/aliasaf-agent"

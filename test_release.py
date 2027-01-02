@@ -76,25 +76,27 @@ class Release(unittest.TestCase):
                     UnicodeDecodeError('utf8',b'\xff',0,1,'broken'),OSError(28,'full','/private/document')):
             self.assertNotIn('/private',engine.failure(exc,self.root))
             self.assertNotIn('Errno',engine.failure(exc,self.root))
-        self.assertEqual(engine.perform(dict(action='shell',command='pwd'),self.root,self.stop),'Exit 0\n.\n')
+        self.assertEqual(engine.perform(dict(action='shell',command='pwd',write='false'),self.root,self.stop),'Exit 0\n.\n')
 
-    def test_extended_and_hard_limits(self):
+    def test_no_step_or_batch_limit(self):
         replies = iter([json.dumps(dict(action='mkdir',path=str(i))) for i in range(12)]+['Done'])
         result = engine.run(lambda _:next(replies),[],self.root,lambda _:True,lambda *_:None,self.stop)
         self.assertEqual(result,'Done')
         self.assertEqual(len(list(self.root.iterdir())),12)
-        calls = iter(json.dumps(dict(action='info',path=str(i))) for i in range(50))
-        result = engine.run(lambda _:next(calls),[],self.root,lambda _:True,lambda *_:None,self.stop,budget=999)
-        self.assertIn('48 of 48',result)
+        (self.root/'many').mkdir()
+        calls = iter([json.dumps(dict(action='mkdir',path=f'many/{i}')) for i in range(50)]+['Enough'])
+        result = engine.run(lambda _:next(calls),[],self.root,lambda _:True,lambda *_:None,self.stop)
+        self.assertEqual(result,'Enough')
+        # Fifty steps in one request, where the old ceiling was forty-eight.
+        self.assertEqual(len(list((self.root/'many').iterdir())),50)
 
-    def test_over_budget_batch_never_runs_partially(self):
+    def test_a_batch_of_any_size_runs_whole(self):
         response = engine.toolkit.Batch({},['a','b'],[dict(action='mkdir',path='a'),
                                       dict(action='mkdir',path='b')],False)
-        approve = Mock()
-        answer = engine.run(lambda _:response,[],self.root,approve,Mock(),self.stop,budget=1)
-        self.assertIn('Paused',answer)
-        self.assertFalse((self.root/'a').exists())
-        approve.assert_not_called()
+        approve = Mock(return_value=True)
+        answer = engine.run(lambda _:response,[],self.root,approve,Mock(),self.stop)
+        self.assertTrue((self.root/'a').is_dir() and (self.root/'b').is_dir())
+        self.assertNotIn('Paused',answer)
 
     def test_history_checkpoints(self):
         task = dict(action='edit',path='draft.txt',old='original',new='revised')
@@ -113,29 +115,34 @@ class Release(unittest.TestCase):
         policy = permissions.Policy('balanced',self.root,dict(local=False,shell=True))
         reason = lambda **args:policy.reason(args,False,self.root)
         self.assertFalse(reason(action='create',path='cookie-recipe.txt',content='Mix the flour.'))
-        self.assertIn('sensitive',reason(action='read',path='cookies.txt'))
+        # No file name is suspicious any more: a cookie file is a file.
+        self.assertFalse(reason(action='read',path='cookies.txt'))
         self.assertIn('local data',reason(action='search',query='photos'))
         self.assertIn('external content',reason(action='list',path='.'))
+        # The name rule survives only for attachments, which are sent to a provider.
         for name in ('my-cookies.sqlite','cookie.json','.cookie','cookie-recipe.pem','secrets.txt'):
             self.assertTrue(permissions.sensitive_name(name))
 
-    def test_terminal_stop_timeout_and_eof(self):
+    def test_terminal_stop_and_eof(self):
         self.stop.set()
         self.assertEqual(engine.shell('true',self.root,self.stop),'Command stopped.')
         self.stop.clear()
         self.assertEqual(engine.shell('exec 1>&- 2>&-; sleep 0.1',self.root,self.stop),'Exit 0\n')
-        with patch.object(engine.time,'monotonic',side_effect=[0,32]):
-            self.assertIn('timed out',engine.shell('true',self.root,self.stop))
+        # There is no wall clock to hit: a slow command runs until it ends.
+        self.assertEqual(engine.shell('sleep 1; printf late',self.root,self.stop),'Exit 0\nlate')
 
     def test_settings_sync_and_cleanup(self):
         cat = providers.Catalogue({})
         path = self.root/'prefs.json'
-        cat.action_budget = 48
+        cat.approval_mode = 'autonomous'
+        cat.search_url = 'https://my.host/search?q={q}'
         with patch.object(os,'fsync',wraps=os.fsync) as sync:
             cat.save(path,self.root)
             self.assertGreaterEqual(sync.call_count,2)
-        self.assertEqual(providers.Catalogue(json.loads(path.read_text())).action_budget,48)
-        self.assertEqual(providers.Catalogue(dict(action_budget=-1)).action_budget,24)
+        self.assertEqual(providers.Catalogue(json.loads(path.read_text())).approval_mode,'autonomous')
+        self.assertEqual(providers.Catalogue(json.loads(path.read_text())).search_url,
+                         'https://my.host/search?q={q}')
+        self.assertEqual(providers.Catalogue(dict(approval_mode='nonsense')).approval_mode,'ask')
         old = path.read_bytes()
         with patch.object(os,'replace',side_effect=OSError('No space')):
             with self.assertRaises(OSError):
@@ -204,3 +211,15 @@ class Release(unittest.TestCase):
         with patch.dict(sys.modules,{'PIL':None}):
             with self.assertRaisesRegex(ValueError,'python3-pil'):
                 attachments.Item.pasted('sample.png',b'')
+
+
+class VersionFile(unittest.TestCase):
+    def test_a_missing_or_empty_version_file_does_not_stop_the_app(self):
+        with tempfile.TemporaryDirectory() as folder:
+            missing = Path(folder)/'VERSION'
+            self.assertEqual(runtime.read_version(missing),runtime.UNKNOWN_VERSION)
+            missing.write_text('\n')
+            self.assertEqual(runtime.read_version(missing),runtime.UNKNOWN_VERSION)
+            missing.write_text('9.9.9\n')
+            self.assertEqual(runtime.read_version(missing),'9.9.9')
+        self.assertNotEqual(runtime.VERSION,'')

@@ -1,4 +1,4 @@
-"""Read an approved public HTTPS document without scripts, cookies or redirects."""
+"""Read an approved web document without scripts, cookies or redirects."""
 import runtime
 import re
 from html.parser import HTMLParser
@@ -8,7 +8,11 @@ import socket
 import ssl
 from urllib.parse import urlsplit, urlunsplit, urljoin
 
-MAX_PAGE = 1_500_000
+CHUNK = 65536
+# No wall clock and no size ceiling: a page is read until it ends, the user
+# stops it, or the socket itself gives up.
+STOPPED = 'Reading stopped.'
+TOO_SLOW = 'The server stopped sending data.'
 
 
 class Text(HTMLParser):
@@ -83,32 +87,64 @@ class Text(HTMLParser):
         return ''
 
 
+LOCAL = re.compile(r'(?:^|\.)(?:local|lan|internal|home|localdomain|localhost|arpa)$',re.I)
+
+
+def local(url):
+    """True for an address on this machine or this network, decided without a lookup."""
+    try:
+        host = (urlsplit(url).hostname or '').strip('[]')
+    except ValueError:
+        return False
+    if not host:
+        return False
+    if host.casefold() in ('localhost','localhost6','ip6-localhost','ip6-loopback'):
+        return True
+    if LOCAL.search(host):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return not address.is_global
+
+
 def address(url):
     parsed = urlsplit(url)
-    if (parsed.scheme!='https' or not parsed.hostname or parsed.port not in (None,443)
+    if (parsed.scheme not in ('http','https') or not parsed.hostname
             or parsed.username is not None or any(c.isspace() or ord(c)<32 for c in url)
             or '\\' in url or '%' in parsed.hostname or len(url)>4096):
-        raise ValueError('Use a public HTTPS article URL on the standard port without credentials.')
+        raise ValueError('Use an ordinary web address without credentials.')
     host = parsed.hostname.encode('idna').decode('ascii')
+    port = parsed.port or (443 if parsed.scheme=='https' else 80)
     target = urlunsplit(('','',parsed.path or '/',parsed.query,''))
-    return host,target
+    return host,target,parsed.scheme,port
 
 
 class PublicConnection(HTTPSConnection):
+    """One connection, to a public address or to one the user confirmed."""
+    local = False
+    plain = False
+
     def connect(self):
-        addresses = socket.getaddrinfo(self.host,443,type=socket.SOCK_STREAM)
+        port = self.port or 443
+        addresses = socket.getaddrinfo(self.host,port,type=socket.SOCK_STREAM)
         for *_,sockaddr in addresses:
-            ip = ipaddress.ip_address(sockaddr[0])
-            if not ip.is_global or ip.is_multicast or ip.is_reserved:
-                raise ValueError('Only public web pages are supported.')
+            found = ipaddress.ip_address(sockaddr[0])
+            if (not found.is_global or found.is_multicast or found.is_reserved) and not self.local:
+                # A public-looking name that resolves into this network is a
+                # rewrite, not a page: refuse it rather than follow it silently.
+                raise ValueError('This name resolves to a private address. Use the address itself'
+                                 ' so the user can confirm it.')
         # Connect to a checked numeric address while authenticating the original hostname.
         for *_,sockaddr in addresses:
             try:
-                raw = socket.create_connection((sockaddr[0],443),timeout=self.timeout)
+                raw = socket.create_connection((sockaddr[0],port),timeout=self.timeout)
             except OSError:
                 continue
             try:
-                self.sock = ssl.create_default_context().wrap_socket(raw,server_hostname=self.host)
+                self.sock = (raw if self.plain else
+                             ssl.create_default_context().wrap_socket(raw,server_hostname=self.host))
                 return
             except Exception:
                 raw.close()
@@ -116,9 +152,52 @@ class PublicConnection(HTTPSConnection):
         raise OSError('Could not reach this page.')
 
 
-def read(url):
-    host,target = address(url)
-    conn = PublicConnection(host,timeout=12)
+def arm(response,seconds):
+    """Per-read socket timeout, so a silent server is noticed without capping the whole page."""
+    sock = getattr(response,'fp',None)
+    sock = getattr(sock,'raw',None) if sock is not None else None
+    for candidate in (getattr(sock,'_sock',None),getattr(sock,'sock',None)):
+        try:
+            candidate.settimeout(seconds)
+            return
+        except (AttributeError,OSError):
+            continue
+
+
+def body(response,stop):
+    """Read the whole page, however long the server takes to send it."""
+    raw = bytearray()
+    stream = getattr(response,'read1',None)
+    while True:
+        if stop is not None and stop.is_set():
+            raise ValueError(STOPPED)
+        arm(response,60.0)
+        try:
+            block = stream(CHUNK) if stream else None
+        except (TimeoutError,socket.timeout):
+            raise ValueError(TOO_SLOW) from None
+        if not isinstance(block,(bytes,bytearray)):
+            # No incremental reader (or a stub): keep the single-shot contract.
+            stream = None
+            try:
+                raw.extend(response.read())
+            except (TimeoutError,socket.timeout):
+                raise ValueError(TOO_SLOW) from None
+            if stop is not None and stop.is_set():
+                raise ValueError(STOPPED)
+            return bytes(raw)
+        if stop is not None and stop.is_set():
+            raise ValueError(STOPPED)
+        if not block:
+            return bytes(raw)
+        raw.extend(block)
+
+
+def read(url,stop=None):
+    host,target,scheme,port = address(url)
+    conn = PublicConnection(host,port=port,timeout=None)
+    conn.plain = scheme=='http'
+    conn.local = local(url)
     try:
         conn.request('GET',target,headers={'Accept':'text/html, text/plain','User-Agent':runtime.USER_AGENT})
         response = conn.getresponse()
@@ -130,17 +209,15 @@ def read(url):
         kind = response.headers.get_content_type()
         if kind not in ('text/plain','text/html','application/xhtml+xml'):
             raise ValueError('Only text and HTML pages are supported.')
-        raw = response.read(MAX_PAGE+1)
-        if len(raw)>MAX_PAGE:
-            raise ValueError('This page is too large to read.')
-        body = raw.decode(response.headers.get_content_charset() or 'utf-8',errors='replace')
+        raw = body(response,stop)
+        body_text = raw.decode(response.headers.get_content_charset() or 'utf-8',errors='replace')
     finally:
         conn.close()
     if kind!='text/plain':
         parser = Text(url)
-        parser.feed(body)
+        parser.feed(body_text)
         parser.close()
-        body = parser.text()
-    if not body.strip():
+        body_text = parser.text()
+    if not body_text.strip():
         raise ValueError('No readable text was returned.')
-    return url+'\n'+body.strip()
+    return url+'\n'+body_text.strip()

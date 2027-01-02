@@ -130,10 +130,10 @@ def code_block(text,language):
 
 def message(title,text,cards=(),fetch=None):
     if title.endswith(' results') and title.removesuffix(' results') in (
-            'Search','News','Page','Read','Shell','List','Find','Info','Package Search'):
+            'Search','Page','Read','Shell','List','Find','Info'):
         kind = title.removesuffix(' results')
         caption = title
-        if kind in ('News','Search'):
+        if kind=='Search':
             count = sum(1 for *_,url in fmt.stories(text) if url)
             caption = f'{kind} · {count} '+('source' if count==1 else 'sources')
         elif kind=='Page' and fmt.host(text.partition('\n')[0]):
@@ -154,7 +154,7 @@ def message(title,text,cards=(),fetch=None):
         copy.set_halign(END)
     else:
         block.append(label(title,'heading'))
-        if title in ('News','Search'):
+        if title=='Search':
             for headline,stamp,summary,url in fmt.stories(text):
                 card = Gtk.Box(orientation=VERTICAL,spacing=6,css_classes=['agent-source'])
                 card.append(label(headline,'agent-source-title'))

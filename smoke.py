@@ -6,6 +6,8 @@ from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,'/usr/share/aliasaf-agent')
 import app
+import sandbox
+import webpage
 import toolkit
 from gi.repository import Gio
 from test_attachments import png, pdf
@@ -85,6 +87,27 @@ with tempfile.TemporaryDirectory() as tmp:
     agent.add('Agent','Use **GNOME Software** to install Chromium.')
     reply = agent.log.get_last_child()
     assert reply.get_first_child().get_next_sibling().get_text()=='Use GNOME Software to install Chromium.'
+    print('GTK · Moving and recycling files',flush=True)
+    (Path(tmp)/'smoke-file.txt').write_text('smoke')
+    answers = iter([call('move',path='smoke-file.txt',to='moved.txt'),'Moved'])
+    app.engine.chat = lambda *_: next(answers)
+    agent.entry.set_text('Move smoke-file.txt to moved.txt')
+    agent.send()
+    reviewed = False
+    while agent.job:
+        context.iteration(True)
+        dialog = agent.win.get_visible_dialog()
+        if dialog and not reviewed:
+            assert dialog.get_heading()=='Move this item?'
+            preview = dialog.get_extra_child().get_child()
+            if isinstance(preview,app.Gtk.Viewport):
+                preview = preview.get_child()
+            assert 'smoke-file.txt' in preview.get_text() and 'moved.txt' in preview.get_text()
+            dialog.emit('response','allow')
+            dialog.force_close()
+            reviewed = True
+    assert reviewed and (Path(tmp)/'moved.txt').exists() and not (Path(tmp)/'smoke-file.txt').exists()
+    assert [title for title,_ in agent.transcript][-2:]==['Move','Agent']
     agent.entry.set_text('tell me how to install chromium')
     with patch.object(app.pv,'chat',return_value='sudo apt install chromium') as advice:
         agent.send()
@@ -99,9 +122,12 @@ with tempfile.TemporaryDirectory() as tmp:
                 reviewed = True
         assert reviewed
         advice.assert_called_once()
+        # The catalogue is complete; approvals decide what may run. Advice must
+        # never turn into a change without one, and no per-distribution tool exists.
+        assert 'shell' in str(advice.call_args.args[4])
         assert 'propose_install' not in str(advice.call_args.args[4])
+        assert 'apt' not in str(advice.call_args.args[4]).casefold()
     assert 'sudo apt install chromium' in agent.transcript[-1][1]
-    assert agent.last_package=='chromium'
     assert agent.copy_chat.get_sensitive()
     agent.copy_chat.emit('clicked')
     copied = []
@@ -118,37 +144,43 @@ with tempfile.TemporaryDirectory() as tmp:
     assert saved.records[first]['log']==agent.transcript
     before = first.stat().st_mtime_ns
     agent.clear()
-    assert agent.last_package is None
     assert not agent.recent_rows[first].has_css_class('current-chat')
     assert not agent.copy_chat.get_sensitive()
     agent.recent_rows[first].open.emit('clicked')
     assert first.stat().st_mtime_ns==before
     assert agent.transcript==saved.records[first]['log']
-    assert agent.last_package=='chromium'
     assert agent.copy_chat.get_sensitive()
-    print('GTK · Package approvals and follow-ups',flush=True)
-    # Replay the reported exchange without touching the machine's packages.
-    with patch.object(app.packages,'command') as command, patch.object(app.pv,'chat') as model:
-        present = (0,'install ok installed\t123.0-1')
-        command.side_effect = [present,present,present,
-            (0,'  Candidate: 123.0-1\n        500 https://example.org trixie/main amd64 Packages')]
-        for prompt in ('install chromium','what version?','is it the latest'):
-            approved = False
-            agent.entry.set_text(prompt)
-            agent.send()
-            while agent.job:
-                context.iteration(True)
-                dialog = agent.win.get_visible_dialog()
-                if dialog and not approved:
-                    approved = True
-                    assert dialog.get_heading() in ('Check installation?','Check for updates?')
-                    dialog.emit('response','allow')
-                    dialog.force_close()
-            assert agent.transcript[-1][0]=='Package'
-            assert 'chromium 123.0-1' in agent.transcript[-1][1]
-        assert 'local APT lists' in agent.transcript[-1][1]
-        model.assert_not_called()
-        assert app.storage.Chats().recent()==[first]
+    print('GTK · An administrator command is reviewed, not refused',flush=True)
+    # Any distribution's installer is allowed; the model writes the command and
+    # the user approves it. Nothing here knows about Fedora, Arch or Debian.
+    for command in ('sudo dnf install -y mpv','sudo pacman -S --noconfirm mpv',
+                    'sudo apt-get install -y mpv'):
+        agent.clear()
+        answers = iter([call('shell',command=command),'Checked.'])
+        app.engine.chat = lambda *_: next(answers)
+        seen = []
+        agent.entry.set_text('install the player on this pc')
+        agent.send()
+        while agent.job:
+            context.iteration(True)
+            dialog = agent.win.get_visible_dialog()
+            if not dialog:
+                continue
+            heading = dialog.get_heading()
+            seen.append(heading)
+            preview = dialog.get_extra_child().get_child()
+            if isinstance(preview,app.Gtk.Viewport):
+                preview = preview.get_child()
+            if heading=='Run command?':
+                assert command in preview.get_text()
+                assert 'Runs as administrator' in preview.get_text()
+                assert dialog.get_response_label('allow')=='Allow once'
+                dialog.emit('response','cancel')
+            else:
+                dialog.emit('response','allow')
+            dialog.force_close()
+        assert 'Run command?' in seen,seen
+        assert not [title for title,_ in agent.transcript if title=='Package']
     agent.clear()
     set_mode(1)
     agent.policy['local'] = True
@@ -156,14 +188,19 @@ with tempfile.TemporaryDirectory() as tmp:
     downloads.mkdir()
     (downloads/'demo').mkdir()
     agent.places['Downloads'] = downloads
-    agent.entry.set_text('tell me what is in my downloads folder')
-    agent.send()
-    while agent.job:
-        context.iteration(True)
-    assert 'demo' in agent.transcript[-1][1]
-    assert not agent.history
+    # A named personal folder is mapped to the desktop's real one, and the model
+    # asks for it; nothing about the phrase decides in advance.
+    with patch.object(app.pv,'chat',side_effect=iter([call('list',path='Downloads'),
+                                                      'There is a demo folder.'])):
+        agent.entry.set_text('tell me what is in my downloads folder')
+        agent.send()
+        while agent.job:
+            context.iteration(True)
+    assert 'demo' in str(agent.transcript)
+    assert agent.transcript[-1]==['Agent','There is a demo folder.']
     second = agent.active_chat
-    assert app.storage.Chats().recent()==[second,first]
+    recent = app.storage.Chats().recent()
+    assert recent[0]==second and first in recent,recent
     assert agent.recent.get_first_child() is agent.recent_rows[second]
     agent.search.set_text('demo')
     agent.filter_recents()
@@ -176,19 +213,22 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not agent.policy['local']
     agent.policy['web'] = True
     sample = 'Example headline\n30 Dec 2026 · 21:03 UTC\nDescription\nhttps://example.org/article'
-    app.actions.news = lambda _: sample
     app.engine.search = lambda _: sample
-    for prompt,title in [('tell me the latest news','News'),('search online for Debian','Search')]:
-        agent.entry.set_text(prompt)
-        agent.send()
-        while agent.job:
-            context.iteration(True)
-        assert agent.transcript[-1] == [title,sample]
-        block = agent.log.get_last_child()
-        card = block.get_last_child().get_prev_sibling()
-        link = card.get_last_child()
-        assert isinstance(link,app.Gtk.LinkButton)
-        assert link.get_uri() == 'https://example.org/article'
+    # One generic search: the model supplies the query, and nothing names a
+    # newspaper, a feed or a region on its behalf. A connected model also sees
+    # every request: the shortcuts exist only when no model is selected.
+    for prompt,query in [('tell me the latest news','latest news'),
+                         ('search online for Debian','Debian')]:
+        agent.clear()
+        with patch.object(app.pv,'chat',side_effect=iter([call('search',query=query),
+                                                          'Here it is.'])):
+            agent.entry.set_text(prompt)
+            agent.send()
+            while agent.job:
+                context.iteration(True)
+        kinds = [title for title,_ in agent.transcript]
+        assert kinds==['You','Search results','Agent'],kinds
+        assert 'https://example.org/article' in str(agent.transcript)
     print('GTK · Research and workspace tools',flush=True)
     # Connected conversations should answer in context and keep sources accessible.
     agent.clear()
@@ -224,14 +264,169 @@ with tempfile.TemporaryDirectory() as tmp:
             call('edit',path='draft.md',old='old sentence',new='new sentence'), 'Verified.'],
             ['Apply this file change?'])
     assert article.read_text()=='new sentence'
-    exchange('Search for news', [call('news',query='top stories'),'Latest news.'])
+    exchange('Search for news', [call('search',query='latest news'),'Latest news.'])
     exchange('Create hello.txt', [call('create',path='hello.txt',content='Hi'),'Saved.'])
     assert (Path(tmp)/'hello.txt').read_text()=='Hi'
     set_mode(2)
     exchange('Revise hello.txt', [call('read',path='hello.txt'),
              call('edit',path='hello.txt',old='Hi',new='Hello'),'Updated.'])
     assert (Path(tmp)/'hello.txt').read_text()=='Hello'
-    exchange('Run pwd',[call('shell',command='pwd'),'Checked.'])
+    # A command that only reads needs no approval once this machine proves it
+    # cannot write; where that cannot be proven the app asks instead. It is
+    # never refused, and no command name is treated as special.
+    for mode,confine,ask in ((1,True,False),(1,False,True),(2,True,False)):
+        set_mode(mode)
+        agent.clear()
+        with patch.object(sandbox,'enabled',return_value=confine), \
+             patch.object(sandbox,'readonly',return_value=confine), \
+             patch.object(app.engine,'chat',
+                          side_effect=iter([call('shell',command='abc-tool --list',
+                                                 write='false'),'Checked.'])) as chat, \
+             patch.object(app.engine,'shell',return_value='Exit 0\ninstalled') as run:
+            agent.entry.set_text('check which programs are installed')
+            agent.send()
+            seen = []
+            while agent.job:
+                context.iteration(True)
+                dialog = agent.win.get_visible_dialog()
+                if not dialog:
+                    continue
+                seen.append(dialog.get_heading())
+                dialog.emit('response','allow')
+                dialog.force_close()
+        assert ('Run command?' in seen) is ask,(mode,confine,seen)
+        assert run.call_args.kwargs['write'] is False,run.call_args
+        # The result came back to the model, so it can report what happened.
+        assert 'installed' in str(chat.call_args_list[-1])
+    # No wall clock: a command that takes its time is allowed to finish.
+    agent.clear()
+    with patch.object(sandbox,'enabled',return_value=True), \
+         patch.object(sandbox,'readonly',return_value=True), \
+         patch.object(sandbox,'wrap',return_value=None), \
+         patch.object(app.engine,'chat',
+                      side_effect=iter([call('shell',command='sleep 3; echo late',
+                                             write='false'),'Done.'])):
+        agent.entry.set_text('check the terminal is not cut short')
+        agent.send()
+        seen = []
+        while agent.job:
+            context.iteration(True)
+            dialog = agent.win.get_visible_dialog()
+            if dialog:
+                seen.append(dialog.get_heading())
+                dialog.emit('response','allow')
+                dialog.force_close()
+    assert not seen,seen
+    assert 'late' in str(agent.transcript),agent.transcript
+    # A dotfile in your own workspace is an ordinary file, not a reason to ask.
+    set_mode(2)
+    with patch.object(app.pv,'chat',side_effect=iter([
+            call('create',path='.gitignore',content='build/'),'Saved.'])):
+        agent.entry.set_text('create .gitignore')
+        agent.send()
+        seen = []
+        while agent.job:
+            context.iteration(True)
+            dialog = agent.win.get_visible_dialog()
+            if dialog:
+                seen.append(dialog.get_heading())
+                dialog.emit('response','allow')
+                dialog.force_close()
+    assert not seen,seen
+    assert (Path(tmp)/'.gitignore').read_text()=='build/'
+    # A page on this machine asks once; a public one does not.
+    set_mode(1)
+    agent.policy['web'] = True
+    local = 'http://192.168.1.10/status'
+    with patch.object(webpage,'read',return_value=local+'\nRouter is up.') as fetch:
+        agent.clear()
+        with patch.object(app.engine,'chat',side_effect=iter([call('page',url=local),'It is up.'])):
+            agent.entry.set_text('read my router status page')
+            agent.send()
+            seen = []
+            while agent.job:
+                context.iteration(True)
+                dialog = agent.win.get_visible_dialog()
+                if not dialog:
+                    continue
+                seen.append(dialog.get_heading())
+                assert 'own network' in dialog.get_body(),dialog.get_body()
+                dialog.emit('response','allow')
+                dialog.force_close()
+        assert 'Read this web page?' in seen,seen
+        fetch.assert_called_once()
+    # No phrase takes a request away from a connected model any more.
+    agent.clear()
+    agent.policy['local'] = True
+    with patch.object(app.pv,'chat',side_effect=iter(['Only I decide that.'])) as chat:
+        agent.entry.set_text('show my downloads')
+        agent.send()
+        while agent.job:
+            context.iteration(True)
+    chat.assert_called_once()
+    # A real change is what asks, and the dialog says so.
+    for mode,ask in ((1,True),(2,False)):
+        set_mode(mode)
+        agent.clear()
+        with patch.object(sandbox,'enabled',return_value=True), \
+             patch.object(sandbox,'readonly',return_value=True), \
+             patch.object(app.engine,'chat',
+                          side_effect=iter([call('shell',command='touch made.txt',
+                                                 write='true'),'Checked.'])), \
+             patch.object(app.engine,'shell',return_value='Exit 0\nmade') as run:
+            agent.entry.set_text('use the terminal to create made.txt')
+            agent.send()
+            seen = []
+            while agent.job:
+                context.iteration(True)
+                dialog = agent.win.get_visible_dialog()
+                if not dialog:
+                    continue
+                seen.append(dialog.get_heading())
+                assert 'can create or change files' in dialog.get_body(),dialog.get_body()
+                preview = dialog.get_extra_child().get_child()
+                if isinstance(preview,app.Gtk.Viewport):
+                    preview = preview.get_child()
+                assert 'touch made.txt' in preview.get_text()
+                dialog.emit('response','allow')
+                dialog.force_close()
+        assert ('Run command?' in seen) is ask,(mode,seen)
+        assert run.call_args.kwargs['write'] is True,run.call_args
+    set_mode(1)
+    with patch.object(sandbox,'enabled',return_value=True), \
+         patch.object(sandbox,'readonly',return_value=True), \
+         patch.object(app.engine,'shell',return_value='Exit 0\n'+tmp):
+        exchange('Run pwd',[call('shell',command='pwd',write='false'),'Checked.'])
+    # A question is answered by looking. Asking what is installed here used to
+    # make the app refuse every command; now it looks, and a change it proposes
+    # is reviewed instead of being thrown away.
+    for prompt,command,write,ask in (
+            ('what is installed on this computer','abc-tool --list','false',False),
+            ('how do i install vlc on my pc','sudo apt install -y vlc','true',True)):
+        agent.clear()
+        with patch.object(sandbox,'enabled',return_value=True), \
+             patch.object(sandbox,'readonly',return_value=True), \
+             patch.object(app.engine,'chat',
+                          side_effect=iter([call('shell',command=command,write=write),
+                                            'Done.'])), \
+             patch.object(app.engine,'shell',return_value='Exit 0\nvlc 3.0') as run:
+            agent.entry.set_text(prompt)
+            agent.send()
+            seen = []
+            while agent.job:
+                context.iteration(True)
+                dialog = agent.win.get_visible_dialog()
+                if not dialog:
+                    continue
+                seen.append(dialog.get_heading())
+                dialog.emit('response','cancel' if ask else 'allow')
+                dialog.force_close()
+        assert ('Run command?' in seen) is ask,(prompt,seen)
+        if ask:
+            run.assert_not_called()
+        else:
+            run.assert_called_once()
+    set_mode(1)
     set_mode(1)
     other = agent.active_chat
     agent.restore_chat(second)
@@ -447,18 +642,18 @@ with tempfile.TemporaryDirectory() as tmp:
         assert not agent.job and agent.transcript[-1][0]=='Stopped'
     set_mode(1)
     agent.clear()
+    # The step ceiling is gone, and the setting that carried it went with it.
     agent.controls.emit('clicked')
     dialog = agent.win.get_visible_dialog()
-    assert agent.budget_row.get_selected()==1
-    agent.budget_row.set_selected(0)
-    assert json.loads(app.CONFIG.read_text())['action_budget']==8
+    assert not hasattr(agent,'budget_row')
     dialog.force_close()
-    exchange('Make these folders',[call('mkdir',path=f'part{i}') for i in range(9)])
-    assert 'Paused after 8 of 8' in agent.transcript[-1][1]
-    assert agent.history[-1]['interrupted']
-    assert not (Path(tmp)/'part8').exists()
-    exchange('continue',[call('mkdir',path='part8'),'Finished'])
+    assert 'action_budget' not in json.loads(app.CONFIG.read_text())
+    # Nine steps in one reply, more than the old lowest setting, run to the end.
+    exchange('Make these folders',[call('mkdir',path=f'part{i}') for i in range(9)]+
+             ['Nine folders made.'])
     assert (Path(tmp)/'part8').is_dir()
+    assert 'Paused' not in str(agent.transcript)
+    assert not agent.history[-1].get('interrupted')
     assert not (Path(tmp)/'must-not-run').exists()
     print('GTK · Direct pages, clickable citations and chat copy',flush=True)
     agent.clear()
@@ -467,7 +662,8 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.object(app.engine.webpage,'read',return_value=repo+'\nInstall\nUse the example package.') as page, \
          patch.object(app.engine,'search') as search:
         exchange(question,[call('search',query='unrelated'), 'Download and install the package.'])
-        page.assert_called_once_with(repo)
+        assert page.call_count==1 and page.call_args.args[0]==repo
+        assert page.call_args.args[1] is not None
         search.assert_not_called()
     assert [t for t,_ in agent.transcript]==['You','Page results','Agent']
     assert repo in agent.transcript[-1][1]
@@ -483,69 +679,59 @@ with tempfile.TemporaryDirectory() as tmp:
         assert page.get_label()=='Read · github.com'
         assert page.get_child().get_first_child().get_next_sibling().get_uri()==repo
         assert 'href="'+repo+'"' in response.get_last_child().get_prev_sibling().get_label()
-    print('GTK · Software choice, approval, cancellation and version follow-up',flush=True)
-    user='install light video player on my pc'
-    reason='A compact option for local playback.'
+    print('GTK · An install request is the model using this machine',flush=True)
+    # Nothing here knows a distribution. The model runs this system's own
+    # installer through the reviewed shell, and nothing is really executed.
     for response in ('cancel','allow'):
         agent.clear()
-        suggestion=call('propose_install',package='mpv',reason=reason)
-        results=[(0,'mpv - simple video player'),(0,'unknown ok not-installed'),
-                 (0,'Inst library (1 Debian [amd64])\nInst mpv (2.0-1 Debian [amd64])'),
-                 (0,'Package: mpv\nVersion: 2.0-1\nDescription: small video player')]
-        present=(0,'install ok installed\t2.0-1')
-        if response=='allow':
-            results.extend([(0,'Done'),present])
-        with patch.object(app.packages,'command',side_effect=results) as command, \
-             patch.object(app.pv,'chat',side_effect=['I cannot install software directly. Try Windows.',suggestion]) as chat:
-            agent.entry.set_text(user)
+        command = call('shell',command='sudo dnf install -y mpv')
+        with patch.object(app.pv,'chat',side_effect=['I cannot install software on Linux.',
+                                                     command,'Installed.']) as chat, \
+             patch.object(app.engine,'shell',return_value='Exit 0\nComplete!') as run:
+            agent.entry.set_text('install light video player on my pc')
             agent.send()
-            reviewed=False
+            seen=[]
             while agent.job:
                 context.iteration(True)
                 dialog=agent.win.get_visible_dialog()
-                if dialog and not reviewed:
-                    reviewed=True
-                    assert dialog.get_heading()=='Install mpv?'
+                if not dialog:
+                    continue
+                heading=dialog.get_heading()
+                seen.append(heading)
+                preview=dialog.get_extra_child().get_child()
+                if isinstance(preview,app.Gtk.Viewport):
+                    preview=preview.get_child()
+                if heading=='Run command?':
+                    assert 'sudo dnf install -y mpv' in preview.get_text()
+                    assert 'Runs as administrator' in preview.get_text()
                     assert dialog.get_default_response()=='cancel'
-                    preview=dialog.get_extra_child().get_child()
-                    if isinstance(preview,app.Gtk.Viewport):
-                        preview=preview.get_child()
-                    for detail in (reason,'mpv 2.0-1','library','small video player'):
-                        assert detail in preview.get_text()
-                    assert command.call_count==4
                     dialog.emit('response',response)
-                    dialog.force_close()
-            assert reviewed and chat.call_count==2 and not agent.installing
-            assert 'propose_install' in str(chat.call_args.args[4])
-            assert 'mpv - simple video player' in str(chat.call_args.args[3])
-            assert len(agent.transcript)==2 and agent.transcript[-1][0]=='Package'
-            assert '2.0-1' not in str(agent.history)
+                else:
+                    # Any read-only preflight on the way.
+                    dialog.emit('response','allow')
+                dialog.force_close()
+            # The prose claim was not accepted: the model had to run something,
+            # and a declined command ends the request instead of being retried.
+            assert 'Run command?' in seen,seen
+            assert chat.call_count==(3 if response=='allow' else 2),seen
+            # The catalogue is the same for every request: no installer tool exists.
+            assert 'shell' in str(chat.call_args.args[4])
+            assert 'propose_install' not in str(chat.call_args.args[4])
+            assert not [title for title,_ in agent.transcript if title=='Package']
             if response=='cancel':
-                assert 'cancelled' in agent.transcript[-1][1] and command.call_count==4
+                run.assert_not_called()
+                assert agent.transcript[-1][1]=='Action cancelled.'
             else:
-                assert agent.transcript[-1][1]=='Installed and verified mpv 2.0-1.'
-                assert command.call_args_list[-2].args[0][-1]=='mpv=2.0-1'
-                assert command.call_count==6
-    saved_install=agent.active_chat
-    agent.clear()
-    agent.restore_chat(saved_install)
-    assert agent.last_package=='mpv'
-    with patch.object(app.packages,'command',return_value=present) as command,patch.object(app.pv,'chat') as chat:
-        agent.entry.set_text('what version?')
-        agent.send()
-        while agent.job:
-            context.iteration(True)
-        chat.assert_not_called()
-        assert command.call_args.args[0][-1]=='mpv'
-        assert 'mpv 2.0-1' in agent.transcript[-1][1]
-    agent.clear()
+                assert run.call_args.args[0]=='sudo dnf install -y mpv'
+                assert agent.transcript[-1][1]=='Installed.'
     agent.policy['shell']=False
-    with patch.object(app.packages,'command') as command, patch.object(app.pv,'chat') as chat:
-        agent.entry.set_text(user)
+    with patch.object(app.pv,'chat',return_value=call('shell',command='sudo dnf install -y mpv')), \
+         patch.object(app.engine,'shell') as run:
+        agent.entry.set_text('install light video player on my pc')
         agent.send()
         while agent.job:
             context.iteration(True)
-        assert 'disabled' in agent.transcript[-1][1]
-        chat.assert_not_called()
-        command.assert_not_called()
+        run.assert_not_called()
+        assert agent.transcript[-1][1]=='That tool is unavailable.'
+    agent.policy['shell']=True
     agent.win.close()

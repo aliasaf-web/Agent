@@ -1,5 +1,6 @@
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -31,7 +32,7 @@ class Test(unittest.TestCase):
         self.assertEqual(self.act(action='list',path='.'),'a')
 
     def test_denied(self):
-        e.run(lambda _: '{"action":"shell","command":"touch a"}',[],self.root,
+        e.run(lambda _: '{"action":"shell","command":"touch a","write":"true"}',[],self.root,
               lambda _:False,lambda *_:None,self.stop)
         self.assertFalse((self.root/'a').exists())
 
@@ -45,15 +46,32 @@ class Test(unittest.TestCase):
         self.stop.set()
         self.assertIsNone(e.run(None,[],self.root,None,None,self.stop))
 
-    def test_budget(self):
-        replies = iter('{"action":"mkdir","path":"step%d"}'%i for i in range(9))
+    def test_no_action_limit(self):
+        # Twenty steps, where the old default stopped at 24 and paused at 8.
+        replies = iter(['{"action":"mkdir","path":"step%d"}'%i for i in range(20)]+['All done'])
         steps = []
         answer = e.run(lambda _:next(replies),[],self.root,lambda t:True,lambda *_:None,
-                       self.stop,budget=8,progress=lambda n,total:steps.append((n,total)))
-        self.assertIn('Paused after 8 of 8',answer)
-        self.assertIn('mkdir × 8',answer)
-        self.assertEqual(steps,[(i,8) for i in range(1,9)])
-        self.assertFalse((self.root/'step8').exists())
+                       self.stop,progress=steps.append)
+        self.assertEqual(answer,'All done')
+        self.assertEqual(steps,list(range(1,21)))
+        self.assertTrue((self.root/'step19').is_dir())
+
+    def test_records_are_kept_whole_and_older_turns_are_reported(self):
+        # A verified record is never cut in half, however long it is.
+        big = 'verified line\n'*20_000
+        receipts = [(dict(action='system_info'),big)]
+        history = e.conversation.remember([dict(role='user',content='check it')],'Checked.',receipts)
+        self.assertIn(big.strip().splitlines()[-1],history[-1]['evidence'])
+        self.assertGreater(len(history[-1]['evidence']),len(big))
+        # When older turns do not fit, the model is told instead of guessing.
+        seen = {}
+        def ask(messages):
+            seen['prompt'] = messages[0]['content']
+            return 'Fine'
+        long = [dict(role='user' if i%2==0 else 'assistant',content=f'turn {i} '+'x'*4000)
+                for i in range(40)]
+        e.run(ask,long,self.root,lambda t:True,lambda *_:None,self.stop)
+        self.assertIn('did not fit',seen['prompt'])
 
     def test_read_loop_stops_early(self):
         receipts = []
@@ -63,8 +81,12 @@ class Test(unittest.TestCase):
         self.assertEqual(len(receipts),2)
 
     def test_command(self):
-        self.assertEqual(self.act(action='shell',command='printf ok'),'Exit 0\nok')
-        self.assertIn('limit',self.act(action='shell',command='yes'))
+        self.assertEqual(self.act(action='shell',command='printf ok',write='false'),'Exit 0\nok')
+        # No time wall: a command that takes its time is allowed to finish.
+        started = time.monotonic()
+        self.assertEqual(self.act(action='shell',command='sleep 2; printf done',write='false'),
+                         'Exit 0\ndone')
+        self.assertGreaterEqual(time.monotonic()-started,2)
 
     def test_reject(self):
         for value in ('{"action":"remove"}','{"action":"read","path":12}'):

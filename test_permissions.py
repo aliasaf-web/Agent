@@ -22,6 +22,11 @@ class PermissionTests(unittest.TestCase):
         self.note = self.root/'note.txt'
         self.note.write_text('ordinary text')
 
+    def confined(self,works):
+        """Pretend this computer can (or cannot) run a command where nothing is writable."""
+        return patch.multiple(pm.sandbox,enabled=Mock(return_value=works),
+                              readonly=Mock(return_value=works))
+
     def allow(self,mode,action,**fields):
         return pm.Policy(mode,self.root,self.config).automatic(dict(action=action,**fields),False,self.root)
 
@@ -40,46 +45,84 @@ class PermissionTests(unittest.TestCase):
             common = mode!='ask'
             for action in ('list','read','find','info','create','mkdir'):
                 self.assertEqual(self.allow(mode,action,path='note.txt'),common)
-            for action in ('search','news'):
+            for action in ('search',):
                 self.assertEqual(self.allow(mode,action,query='top stories'),common)
             self.assertEqual(self.allow(mode,'page',url='https://example.org/latest'),common)
             self.assertEqual(self.allow(mode,'attached',preview=str(self.note)),common)
             self.assertEqual(self.allow(mode,'edit',path='note.txt',new='Hello'),mode=='autonomous')
-            self.assertEqual(self.allow(mode,'shell',command='pwd'),mode=='autonomous')
+            with self.confined(True):
+                self.assertEqual(self.allow(mode,'shell',command='ls',write='false'),common)
+                self.assertEqual(self.allow(mode,'shell',command='rm a',write='true'),
+                                 mode=='autonomous')
             for action in ('install','delete','context','sensitive','other'):
                 self.assertFalse(self.allow(mode,action))
 
     def test_sensitive_paths(self):
         (self.root/'link').symlink_to(self.note)
-        for target in ('../outside','/etc/passwd','.env','team/.ssh/id_rsa','link',
-                       'credentials.json','server.pem','tokens.txt','api-key.txt'):
+        for target in ('../outside','/etc/passwd','link'):
             for mode in pm.MODES:
                 self.assertFalse(self.allow(mode,'read',path=target),target)
                 self.assertFalse(self.allow(mode,'create',path=target),target)
+        # A dotfile in the workspace is an ordinary file: no name decides.
+        (self.root/'team'/'.ssh').mkdir(parents=True)
+        for target in ('.env','team/.ssh/id_rsa','credentials.json','api-key.txt','.gitignore'):
+            (self.root/target).parent.mkdir(parents=True,exist_ok=True)
+            (self.root/target).write_text('x')
+            for mode in ('balanced','autonomous'):
+                self.assertTrue(self.allow(mode,'read',path=target),target)
         self.assertFalse(self.allow('autonomous','edit',path='note.txt',new=''))
         self.assertFalse(self.allow('autonomous','create',path='file.desktop'))
-        self.assertFalse(self.allow('autonomous','attached',preview=str(self.root/'credentials.json')))
+        # An attached file you handed over is readable; its name is not a verdict.
+        self.assertTrue(self.allow('autonomous','attached',preview=str(self.root/'credentials.json')))
 
     def test_scope(self):
         policy = pm.Policy('balanced',self.root,self.config)
         self.assertFalse(policy.automatic(dict(action='list',path='.'),True,self.root.parent))
         self.assertFalse(policy.automatic(dict(action='read',path='note.txt'),False,self.root.parent))
-        self.assertFalse(policy.automatic(dict(action='news',query='top stories'),False,self.root))
+        self.assertFalse(policy.automatic(dict(action='search',query='find user@example.org'),False,self.root))
         policy = pm.Policy('balanced',self.root,self.config)
         self.assertTrue(policy.automatic(dict(action='search',query='photos'),False,self.root))
         self.assertFalse(policy.automatic(dict(action='read',path='note.txt'),False,self.root))
         self.assertFalse(self.allow('balanced','search',query='find user@example.org'))
         self.assertFalse(self.allow('balanced','page',url='https://example.org/?token=abc1234'))
 
-    def test_commands_require_review_by_default(self):
-        for command in ('pwd','date','uname -m','echo hello','python3 --version'):
-            self.assertTrue(self.allow('autonomous','shell',command=command))
-            self.assertFalse(self.allow('balanced','shell',command=command))
-        for command in ('ls','ls -lh','whoami','uname -a','rm notes','ls; rm notes','pwd && rm notes','pwd\nrm notes','python3 app.py',
-                        'ls >a','echo $(id)','echo x | sh','apt install anything','sh -c pwd','cat ~/.env'):
-            self.assertFalse(self.allow('autonomous','shell',command=command),command)
+    def test_only_a_change_needs_review(self):
+        """A command that cannot write needs no approval, whatever it is called."""
+        reads = ('ls','ls -lh','whoami','uname -a','cat notes','apt list --installed',
+                 'journalctl -n 20','flatpak list','pakku -Q','abc-unknown-tool --help')
+        for command in reads:
+            with self.confined(True):
+                self.assertTrue(self.allow('balanced','shell',command=command,write='false'),command)
+                self.assertTrue(self.allow('autonomous','shell',command=command,write='false'),command)
+                self.assertFalse(self.allow('ask','shell',command=command,write='false'),command)
+        for command in ('rm notes','python3 app.py','apt install anything','sh -c pwd',
+                        'ls >a','echo x | sh','tar xf a.tar'):
+            with self.confined(True):
+                self.assertFalse(self.allow('balanced','shell',command=command,write='true'),command)
+                self.assertTrue(self.allow('autonomous','shell',command=command,write='true'),command)
+
+    def test_what_was_not_called_a_read_is_a_change(self):
+        with self.confined(True):
+            for mode in ('balanced','autonomous'):
+                self.assertEqual(self.allow(mode,'shell',command='ls'),
+                                 mode=='autonomous')
+
+    def test_a_read_that_cannot_be_confined_still_asks(self):
+        with self.confined(False):
+            for mode in pm.MODES:
+                self.assertFalse(self.allow(mode,'shell',command='ls',write='false'))
+            self.assertTrue(self.allow('autonomous','shell',command='rm a',write='true'))
+
+    def test_root_always_asks(self):
+        for mode in pm.MODES:
+            for command in ('sudo apt install mpv','pkexec dnf install mpv','doas apk add mpv'):
+                self.assertFalse(self.allow(mode,'shell',command=command,write='true'),command)
+
+    def test_the_shell_switch_still_turns_changes_off(self):
         self.config['shell'] = False
-        self.assertFalse(self.allow('autonomous','shell',command='pwd'))
+        with self.confined(True):
+            self.assertFalse(self.allow('autonomous','shell',command='rm a',write='true'))
+            self.assertTrue(self.allow('autonomous','shell',command='ls',write='false'))
 
     def test_hidden_entries_in_automatic_results(self):
         (self.root/'.ssh').mkdir()
@@ -174,3 +217,40 @@ class PreviewTests(unittest.TestCase):
     def test_malformed_optional_cards(self):
         path = storage.save('chats',dict(log=self.log,attachments={'0':[None]}))
         self.assertEqual(storage.Chats().records[path]['attachments'],{})
+
+
+class CapabilityTests(unittest.TestCase):
+    """Every tool carries a risk class, and advice raises the review bar."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+
+    def test_every_tool_has_a_risk(self):
+        import toolkit
+        self.assertEqual(set(toolkit.SPECS)-set(pm.RISK),set())
+        self.assertEqual(pm.risk('not_a_tool'),'privileged')
+        policy = pm.Policy('balanced',self.root,{'shell':True})
+        self.assertIn('review',policy.reason(dict(action='not_a_tool'),False,self.root))
+
+    def test_advice_raises_the_review_bar(self):
+        settings = {'shell':True}
+        relaxed = pm.Policy('balanced',self.root,settings)
+        advised = pm.Policy('balanced',self.root,settings,advice=True)
+        created = dict(action='create',path='notes.md',content='hello')
+        self.assertEqual(relaxed.reason(created,False,self.root),'')
+        self.assertEqual(advised.reason(created,False,self.root),pm.ADVICE_REASON)
+        self.assertEqual(advised.reason(dict(action='read',path='notes.md'),False,self.root),'')
+        (self.root/'notes.md').write_text('hello')
+        edited = dict(action='edit',path='notes.md',old='hello',new='goodbye',preview='goodbye')
+        self.assertEqual(pm.Policy('autonomous',self.root,settings).reason(edited,False,self.root),'')
+        self.assertEqual(pm.Policy('autonomous',self.root,settings,advice=True)
+                         .reason(edited,False,self.root),pm.ADVICE_REASON)
+        # Ask always already reviews everything, so the advice flag changes nothing.
+        self.assertIn('Ask always',pm.Policy('ask',self.root,settings,advice=True)
+                      .reason(created,False,self.root))
+
+    def test_advice_never_removes_a_tool(self):
+        self.assertEqual(engine.advice('Explain how to install VLC'),True)
+        self.assertIn('shell',engine.available(request='Explain how to install VLC'))

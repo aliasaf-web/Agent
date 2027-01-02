@@ -65,14 +65,13 @@ class Catalogue:
     def __init__(self, saved, legacy=()):
         mode = saved.get('approval_mode','balanced')
         self.approval_mode = mode if mode in permissions.MODES else 'ask'
-        budget = saved.get('action_budget')
-        self.action_budget = budget if type(budget) is int and budget in runtime.BUDGETS else runtime.DEFAULT_BUDGET
         self.changed_endpoints = {}
         if isinstance(saved.get('changed_endpoints'),dict):
             for kind,url in saved['changed_endpoints'].items():
                 if kind in FIXED and isinstance(url,str) and url!=PRESETS[kind][1]:
                     self.changed_endpoints[kind] = url
         self.preferences = saved.get('preferences','') if isinstance(saved.get('preferences'),str) else ''
+        self.search_url = saved.get('search_url','') if isinstance(saved.get('search_url'),str) else ''
         self.providers = {k:spec(k,url) for k,(_,url) in PRESETS.items()}
         self.active = []
         self.stars = []
@@ -172,7 +171,8 @@ class Catalogue:
         path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
         data = dict(folder=str(folder),active=self.active,stars=self.stars,recent=self.recent,
                     preferences=self.preferences,approval_mode=self.approval_mode,
-                    action_budget=self.action_budget,changed_endpoints=self.changed_endpoints,
+                    search_url=self.search_url,
+                    changed_endpoints=self.changed_endpoints,
                     providers={pid:{k:p[k] for k in ('url','enabled','stored','manual','models')}
                                for pid,p in self.providers.items()})
         runtime.write_json(path,data)

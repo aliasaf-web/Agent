@@ -8,10 +8,20 @@ import sys
 import tempfile
 import threading
 
-VERSION = Path(__file__).with_name('VERSION').read_text().strip()
+UNKNOWN_VERSION = '0.0.0'
+
+
+def read_version(path=None):
+    """A missing or empty VERSION file must not stop the app from starting."""
+    try:
+        value = (path or Path(__file__).with_name('VERSION')).read_text(encoding='utf8').strip()
+    except OSError:
+        return UNKNOWN_VERSION
+    return value or UNKNOWN_VERSION
+
+
+VERSION = read_version()
 USER_AGENT = 'AliasafAgent/'+VERSION
-BUDGETS = (8,24,48)
-DEFAULT_BUDGET = 24
 
 
 def sync_directory(directory):
@@ -46,11 +56,12 @@ def write_json(path,data):
 
 
 # Only fixed event names are accepted, never arguments, exception text, paths or chat data.
-EVENTS = frozenset(('start','automatic','allowed','denied','failed','success','stopped','limit',
+EVENTS = frozenset(('start','automatic','allowed','denied','failed','success','stopped',
                     'interrupted','uncaught','unavailable','retry','loop','cancelled'))
 SUBJECTS = frozenset(('app','chat','provider','settings','preview','request','attachments',
     'list','info','find','read','create','mkdir','edit','shell','attached','context','sensitive',
-    'search','news','page','system_info','package_status','package_search','propose_install','install','installed','latest','previous_result'))
+    'search','page','system_info','move','copy','trash','logs','service_status',
+    'service_action','previous_result'))
 MAX_LOG = 256*1024
 _lock = threading.Lock()
 _enabled = False

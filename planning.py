@@ -59,15 +59,26 @@ def needs_system(request,goal):
     return False
 
 
-def tools(names,request,install_enabled):
-    goal = intent(request)
-    allowed = list(names)
+ADVICE = ('explain','recommend')
+def tools(names,request=''):
+    """Offer every capability this machine has. The model chooses among them.
+
+    A request never adds or removes a tool: only a switch the user set or a
+    missing local capability does that. Requests for advice are handled by
+    hint() and by raising the review bar, not by hiding anything.
+    """
+    return list(names)
+
+
+def hint(request,goal=None):
+    """Describe the request to the model without granting or removing anything."""
+    goal = goal or intent(request)
+    if goal in ADVICE:
+        return ('\nThis request asks for advice or instructions. Answer it directly. You may look:'
+                ' system_info and a command that only reads need no approval. Propose a change if the'
+                ' answer needs one, and let the user decide in the dialog.')
     if goal=='install':
-        # Choosing software needs information and a reviewed proposal, never a shell.
-        allowed = [t for t in allowed if t in ('system_info','package_status','package_search',
-                                               'propose_install','search','page')]
-    if goal!='install' or not install_enabled:
-        allowed = [t for t in allowed if t!='propose_install']
-    if goal in ('explain','recommend'):
-        allowed = [t for t in allowed if t not in ('shell','edit','mkdir','create')]
-    return allowed
+        return ('\nThe user wants software installed. Find out what this machine actually uses'
+                ' (system_info, and commands such as command -v) and install it with that system\'s'
+                ' own tools. Ask before changing anything and verify the result afterwards.')
+    return ''

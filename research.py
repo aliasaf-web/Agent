@@ -94,7 +94,7 @@ def sources(receipts):
     for task,result in receipts:
         if task['action']=='page':
             pages.append(task['url'])
-        elif task['action'] in ('search','news'):
+        elif task['action']=='search':
             results.extend(url for *_,url in stories(result) if url)
     return list(dict.fromkeys(pages+results))
 

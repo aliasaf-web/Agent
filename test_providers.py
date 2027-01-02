@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import providers as pv
+import toolkit
 
 
 class Providers(unittest.TestCase):
@@ -160,3 +161,28 @@ class Providers(unittest.TestCase):
             req = op.return_value.open.call_args.args[0]
             self.assertEqual(req.get_header(header),expected)
             self.assertEqual(req.get_method(),'GET')
+
+
+class Decode(unittest.TestCase):
+    """Compatible gateways differ in what they put in content."""
+
+    def test_anthropic_string_and_missing_content_are_handled(self):
+        self.assertEqual(toolkit.decode(dict(role='assistant',content='Plain answer.'),anthropic=True),
+                         'Plain answer.')
+        for content in (None,'',[]):
+            with self.subTest(content=content):
+                with self.assertRaises(ValueError) as caught:
+                    toolkit.decode(dict(role='assistant',content=content),anthropic=True)
+                self.assertIn('no text',str(caught.exception))
+
+    def test_anthropic_blocks_tolerate_missing_fields(self):
+        message = dict(role='assistant',content=[dict(type='text',text='Answer.'),dict(type='text'),
+                                                 {'type':'tool_use','id':'1','name':'list','input':{'path':'.'}}])
+        batch = toolkit.decode(message,anthropic=True)
+        self.assertEqual(len(batch.tasks),1)
+        self.assertEqual(batch.tasks[0],dict(action='list',path='.'))
+
+    def test_openai_missing_tool_calls_is_text(self):
+        self.assertEqual(toolkit.decode(dict(role='assistant',content='Hi'),anthropic=False),'Hi')
+        with self.assertRaises(ValueError):
+            toolkit.decode(dict(role='assistant',content=None),anthropic=False)

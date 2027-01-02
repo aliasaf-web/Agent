@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 import actions
 import storage
 import engine
+import toolkit
 import permissions
 
 
@@ -42,17 +43,18 @@ class Upgrade(unittest.TestCase):
         with self.assertRaises(ValueError):
             actions.direct('/unknown local-data')
 
-    def test_single_input(self):
-        for prompt, expected in [
-            ('tell me the latest news', ''),
-            ('Latest news about Debian', 'Debian'),
-            ('What are the latest UK headlines?', 'UK'),
-            ('Please show me today’s news', ''),
-            ('Sports news', 'Sports'),
-            ('/news football', 'football'),
-        ]:
+    def test_no_preselected_sources(self):
+        """A news request is the model's to answer: no feed, brand or region here."""
+        for prompt in ('tell me the latest news','Latest news about Debian',
+                       'What are the latest UK headlines?','Please show me today’s news',
+                       'Sports news'):
             with self.subTest(prompt=prompt):
-                self.assertEqual(actions.direct(prompt), dict(action='news',query=expected))
+                self.assertIsNone(actions.direct(prompt))
+        # The shortcut is gone with the feeds, so it is an unknown one now.
+        with self.assertRaises(ValueError):
+            actions.direct('/news football')
+        self.assertNotIn('news',toolkit.names())
+        self.assertEqual([n for n in toolkit.names() if 'new' in n],[])
         for prompt in ("Who won yesterday's match?",'What is the latest version of Debian?',
                        'What’s the weather in London?', 'Who is the current UK prime minister?'):
             with self.subTest(prompt=prompt):
@@ -120,24 +122,17 @@ class Upgrade(unittest.TestCase):
             engine.retry(ask,[],self.stop,Mock())
         ask.assert_called_once()
 
-    def test_news_fallback(self):
-        with patch('actions.feed',side_effect=[OSError(),'Results']) as feed:
-            self.assertEqual(actions.news(''),'Results')
-            self.assertIn('news.google.com',feed.call_args.args[0])
-
-    def test_web_fallback(self):
-        with patch('engine.build_opener',side_effect=OSError()),patch('actions.feed',return_value='Test result\nhttps://example.org/test') as feed:
-            self.assertEqual(engine.search('test'),'Test result\nhttps://example.org/test')
-            self.assertIn('bing.com',feed.call_args.args[0])
-
-    def test_rss(self):
-        with patch('actions.build_opener') as op:
-            op.return_value.open.return_value.__enter__.return_value.read.return_value = b"""<rss><channel>
-            <item><title>Example</title><pubDate>Tue, 09 Dec 2025 12:34:00 GMT</pubDate><link>https://example.org</link></item>
-            <item><title>Ignore</title><link>file:///test</link></item></channel></rss>"""
-            result = actions.news('Debian')
-            self.assertIn('12:34 UTC',result)
-            self.assertNotIn('Ignore',result)
+    def test_a_failed_search_is_reported_with_its_reason(self):
+        with patch('engine.build_opener',side_effect=OSError()):
+            with self.assertRaises(ValueError) as caught:
+                engine.search('test')
+        # The reason names the transport that failed, not a vague apology.
+        self.assertIn('nothing usable',str(caught.exception))
+        self.assertIn('duckduckgo.com',str(caught.exception))
+        for gone in ('news','feed'):
+            self.assertFalse(hasattr(actions,gone))
+        with self.assertRaises(ValueError):
+            toolkit.validate(dict(action='news',query='top stories'))
 
     def test_snapshots(self):
         with patch('storage.DATA',self.root):
