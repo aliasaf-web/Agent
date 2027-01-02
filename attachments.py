@@ -85,7 +85,7 @@ def document(name,data):
     if suffix=='.pdf':
         try:
             result = subprocess.run(['/usr/bin/pdftotext','-enc','UTF-8','-','-'],input=data,
-                                    capture_output=True,timeout=15,check=True)
+                                    capture_output=True,check=True)
             text = result.stdout.decode('utf8')
         except (OSError,subprocess.SubprocessError) as exc:
             raise ValueError('Could not extract PDF text. Check the file and password protection.') from exc

@@ -56,6 +56,23 @@ class Test(unittest.TestCase):
         self.assertEqual(steps,list(range(1,21)))
         self.assertTrue((self.root/'step19').is_dir())
 
+    def test_records_are_kept_whole_and_older_turns_are_reported(self):
+        # A verified record is never cut in half, however long it is.
+        big = 'verified line\n'*20_000
+        receipts = [(dict(action='system_info'),big)]
+        history = e.conversation.remember([dict(role='user',content='check it')],'Checked.',receipts)
+        self.assertIn(big.strip().splitlines()[-1],history[-1]['evidence'])
+        self.assertGreater(len(history[-1]['evidence']),len(big))
+        # When older turns do not fit, the model is told instead of guessing.
+        seen = {}
+        def ask(messages):
+            seen['prompt'] = messages[0]['content']
+            return 'Fine'
+        long = [dict(role='user' if i%2==0 else 'assistant',content=f'turn {i} '+'x'*4000)
+                for i in range(40)]
+        e.run(ask,long,self.root,lambda t:True,lambda *_:None,self.stop)
+        self.assertIn('did not fit',seen['prompt'])
+
     def test_read_loop_stops_early(self):
         receipts = []
         answer = e.run(lambda _: '{"action":"list","path":"."}',[],self.root,

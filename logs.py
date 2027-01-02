@@ -10,9 +10,9 @@ TEXT = ('/var/log/syslog','/var/log/messages','/var/log/daemon.log','/var/log/ke
         '/var/log/system.log','/var/log/current','/var/log/everything/current',
         '/var/log/nginx/error.log')
 # No ceiling on how many entries come back or how long a line may be: the log
-# is passed on as the machine wrote it. TIMEOUT and PROBE only bound a call to a
-# program that may never answer.
-TIMEOUT = 20
+# is passed on as the machine wrote it. Reading it has no deadline at all; only
+# the once-per-session probe that answers "is there a journal here?" is bounded,
+# so the settings window can never wait on it.
 PROBE = 5
 
 
@@ -96,7 +96,7 @@ def _journal():
         result = subprocess.run([journal(),'--no-pager','--quiet','--output=short-iso'],
                                 stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL,encoding='utf-8',errors='replace',
-                                cwd='/',timeout=TIMEOUT,env={'LC_ALL':'C','PATH':'/usr/bin:/bin'})
+                                cwd='/',env={'LC_ALL':'C','PATH':'/usr/bin:/bin'})
     except (OSError,subprocess.SubprocessError):
         return '',''
     if result.returncode or not (result.stdout or '').strip():
@@ -112,7 +112,7 @@ def _dmesg():
     try:
         result = subprocess.run([binary,'--color=never'],stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
-                                encoding='utf-8',errors='replace',cwd='/',timeout=TIMEOUT,
+                                encoding='utf-8',errors='replace',cwd='/',
                                 env={'LC_ALL':'C','PATH':'/usr/bin:/bin:/sbin'})
     except (OSError,subprocess.SubprocessError):
         return '',''

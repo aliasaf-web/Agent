@@ -11,7 +11,8 @@ CHANGES = ('start','stop','restart')
 TOOLS = ('service_status','service_action')
 VERBS = {'start':'Started','stop':'Stopped','restart':'Restarted'}
 PKEXEC = '/usr/bin/pkexec'
-TIMEOUT = 20
+# Checking or changing a service waits as long as the machine needs. Only the
+# probe that decides whether a manager answers here is bounded.
 PROBE = 5
 SHOWN = 4000
 
@@ -87,7 +88,7 @@ def checked(name):
     return unit
 
 
-def run(args,timeout=TIMEOUT):
+def run(args,timeout=None):
     result = subprocess.run(args,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT,encoding='utf-8',errors='replace',
                             cwd='/',timeout=timeout,

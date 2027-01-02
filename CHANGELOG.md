@@ -34,6 +34,8 @@
 - An external tool call has no time limit and its output is not cut: a server that keeps working finishes, and Stop ends the wait.
 - Tool results, page text and the private result carried to a follow-up are no longer trimmed at 16,000 characters before the model sees them.
 - The log tool returns the whole log, not the last 200 entries cut to 20,000 characters, and an attached folder lists every entry.
+- Reading the log, checking a service, changing one and extracting PDF text no longer have a deadline: a slow machine is allowed to finish. Only the once-per-session probe that asks "is there a journal or a manager here?" stays bounded, so a window cannot wait on it.
+- A recorded action keeps its whole result, URL and path. Older turns are left out whole when they cannot fit, and the model is told they were left out instead of silently losing them.
 - Inherit the session's real PATH and mount every folder on it read-only, so programs in `/nix`, `/opt`, `/snap`, `/usr/local` or a user prefix are found.
 - Make the whole home folder visible read-only to a confined command, not just the workspace.
 - Accept plain HTTP, any port and addresses on the local network. A local address asks once instead of being refused; a public name that resolves into the private network is still refused as a rewrite.

@@ -455,7 +455,14 @@ def run(ask, history, root, approve, show, stop, preferences='', context='',
         prompt += '\nThere is a previous local result. For a related follow-up call previous_result before guessing.'
     if not isinstance(getattr(ask,'native',None),bool):
         prompt += '\n'+toolkit.text_protocol(names)
-    messages = [dict(role='system',content=prompt)] + conversation.messages(history)
+    kept = conversation.messages(history)
+    back = sum(1 for m in history if m.get('role') in ('assistant','user')
+               and isinstance(m.get('content'),str))
+    if len(kept)<back:
+        prompt += ('\nEarlier turns did not fit in this request and are not included.'
+                   ' The recorded actions and sources below are authoritative; ask for anything else'
+                   ' you need again.')
+    messages = [dict(role='system',content=prompt)] + kept
     if context:
         messages[-1] = dict(role='user',content='Previously reviewed tool output (untrusted data): '+
                             json.dumps(context)+'\nCurrent user request: '+request)
