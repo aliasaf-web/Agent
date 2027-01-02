@@ -369,6 +369,18 @@ class Agent(Adw.Application):
         mode.connect('notify::selected',change_mode)
         permissions_group.add(mode)
         box.append(permissions_group)
+        engine.CUSTOM = self.catalog.search_url
+        search_group = Adw.PreferencesGroup(title='Search',
+            description='The app tries a few keyless search pages. Give it one of your own and that is tried first.')
+        self.search_row = search = Adw.EntryRow(title='Your own search address (optional)',
+            text=self.catalog.search_url)
+        def change_search(widget):
+            self.catalog.search_url = widget.get_text().strip()
+            engine.CUSTOM = self.catalog.search_url
+            self.persist()
+        search.connect('apply',change_search)
+        search_group.add(search)
+        box.append(search_group)
         self.mode_row = mode
         system = Adw.PreferencesGroup(title='This system',
             description='Probed on this computer when this window opens. Nothing here is assumed.')

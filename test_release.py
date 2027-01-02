@@ -135,10 +135,13 @@ class Release(unittest.TestCase):
         cat = providers.Catalogue({})
         path = self.root/'prefs.json'
         cat.approval_mode = 'autonomous'
+        cat.search_url = 'https://my.host/search?q={q}'
         with patch.object(os,'fsync',wraps=os.fsync) as sync:
             cat.save(path,self.root)
             self.assertGreaterEqual(sync.call_count,2)
         self.assertEqual(providers.Catalogue(json.loads(path.read_text())).approval_mode,'autonomous')
+        self.assertEqual(providers.Catalogue(json.loads(path.read_text())).search_url,
+                         'https://my.host/search?q={q}')
         self.assertEqual(providers.Catalogue(dict(approval_mode='nonsense')).approval_mode,'ask')
         old = path.read_bytes()
         with patch.object(os,'replace',side_effect=OSError('No space')):

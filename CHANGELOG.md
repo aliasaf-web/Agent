@@ -1,5 +1,17 @@
 # Agent releases
 
+## 1.3.2 · 1 January 2027
+
+- A search page that answers 202 does not mean "no news today": DuckDuckGo
+  refused both of its pages on a real desktop. Search now tries several keyless
+  routes in turn — DuckDuckGo's two pages, Bing's feed, Mojeek, Marginalia — and
+  the first that answers with usable results is the one used.
+- A feed is read as data, never run, and both HTML and feed results are filtered
+  by the query words that the model supplied.
+- **Your own search address** can be set in Tools and approvals and is tried
+  first. Any page or feed that answers with links works, so a network that
+  refuses every built-in route is still one field away from working.
+
 ## 1.3.1 · 1 January 2027
 
 - Make web search actually work: ask as an ordinary browser, read both of the

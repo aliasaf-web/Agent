@@ -27,7 +27,7 @@ import shutil
 import subprocess
 import time
 from html.parser import HTMLParser
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, quote_plus, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 PROMPT = """You are Agent, a general-purpose AI assistant. Help with any topic in the user's language.
@@ -124,13 +124,26 @@ def chat(base, model, key, messages, tools=None):
     return toolkit.decode(answer)
 
 
-# A page addressed to an ordinary browser, because the endpoint answers a robot
-# name with an empty page. Nothing here decides what to search for.
+# A page addressed to an ordinary browser, because a robot name gets an empty
+# page. Nothing here decides what to search for.
 BROWSER = ('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) '
            'Chrome/131.0.0.0 Safari/537.36')
-# The one search engine Agent talks to, in each of its no-JavaScript forms. This
-# is a transport, not a source: no newspaper, feed or region is named here.
-SEARCH = ('https://html.duckduckgo.com/html/', 'https://lite.duckduckgo.com/lite/')
+HEADERS = {'User-Agent':BROWSER,'Accept':'text/html,application/xhtml+xml,application/xml',
+           'Accept-Language':'*','Cache-Control':'no-cache'}
+# Ways to reach a search engine with no key and no JavaScript, tried in order
+# until one answers with something usable. These are transports, not sources:
+# no newspaper, feed or region is named anywhere, and the query is the model's.
+# A network may refuse any of them, which is why the reason is reported.
+TRANSPORTS = (
+    ('DuckDuckGo','https://html.duckduckgo.com/html/?q={q}','html'),
+    ('DuckDuckGo lite','https://lite.duckduckgo.com/lite/?q={q}','html'),
+    ('Bing','https://www.bing.com/search?format=rss&q={q}','xml'),
+    ('Mojeek','https://www.mojeek.com/search?q={q}','html'),
+    ('Marginalia','https://search.marginalia.nu/search?query={q}','html'),
+)
+# An address the user supplied, tried first. Anything that answers with links
+# or a feed works: this is the escape hatch when a network refuses the rest.
+CUSTOM = ''
 
 
 class Results(HTMLParser):
@@ -162,36 +175,76 @@ class Results(HTMLParser):
             self.active = False
 
 
-def search(query):
-    """Search the web. A failure is reported with the reason, never guessed at."""
+def feed(text):
+    """Links from a search feed, in order. A feed is read as data, never run."""
+    import xml.etree.ElementTree as ET
+    items = []
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError:
+        return items
+    for node in root.iter():
+        tag = node.tag.rsplit('}',1)[-1].lower()
+        if tag not in ('item','entry'):
+            continue
+        link = title = ''
+        for child in node:
+            name = child.tag.rsplit('}',1)[-1].lower()
+            if name=='link':
+                link = (child.text or child.get('href') or '').strip()
+            elif name=='title':
+                title = (child.text or '').strip()
+        if link.startswith(('http://','https://')):
+            items.append([link,title])
+    return items
+
+
+def fetch(url, stop=None):
+    """One page or feed, read whole. The status is returned with it."""
+    with build_opener().open(Request(url,headers=HEADERS), timeout=20) as response:
+        return getattr(response,'status',200), response.read().decode(errors='replace')
+
+
+def search(query, stop=None):
+    """Search the web. Every transport is tried, and a failure names the reason."""
+    routes = [(name,address,kind) for name,address,kind in TRANSPORTS]
+    if CUSTOM:
+        routes.insert(0,('your search address',CUSTOM,'auto'))
     problems = []
-    for url in SEARCH:
-        host = urlsplit(url).hostname
-        req = Request(url+'?'+urlencode({'q':query}),headers={
-            'User-Agent':BROWSER,'Accept':'text/html,application/xhtml+xml',
-            'Accept-Language':'*','Referer':'https://duckduckgo.com/'})
+    for name,address,kind in routes:
+        if stop is not None and stop.is_set():
+            raise ValueError('Search stopped.')
+        url = (address.replace('{q}',quote_plus(query)) if '{q}' in address else
+               address+('&' if '?' in address else '?')+urlencode({'q':query}))
+        host = urlsplit(url).hostname or name
         try:
-            with build_opener().open(req, timeout=20) as response:
-                status = getattr(response,'status',200)
-                body = response.read().decode(errors='replace')
+            status, body = fetch(url,stop)
         except HTTPError as exc:
             problems.append(f'{host} answered HTTP {exc.code}')
             continue
         except (OSError, ValueError) as exc:
             problems.append(f'{host} could not be reached ({type(exc).__name__})')
             continue
-        parser = Results()
-        parser.feed(body)
-        if not parser.items:
-            problems.append(f'{host} answered HTTP {status} with no result links'
-                            ' (it may be refusing automated requests or showing a consent page)')
+        items = items_from(body,kind)
+        if not items:
+            hint = ' (an empty page, a consent page or a refusal)' if status==202 else ''
+            problems.append(f'{host} answered HTTP {status} with no results{hint}')
             continue
-        hits = research.relevant(query,'\n\n'.join(title+'\n'+url for url,title in parser.items))
+        hits = research.relevant(query,'\n\n'.join(title+'\n'+link for link,title in items))
         if hits:
             return '\n\n'.join(hits.split('\n\n'))
-        problems.append(f'{host} returned {len(parser.items)} links but none mentioning the query words')
-    raise ValueError('The search endpoint returned nothing usable: '+'; '.join(problems)+
-                     '. Try different wording, read a page you already know, or answer from memory.')
+        problems.append(f'{host} returned {len(items)} results but none mentioning the query words')
+    advice = ('Set your own search address in Tools and approvals, or read a page you already know,'
+              ' or answer from memory.')
+    raise ValueError('Search returned nothing usable: '+'; '.join(problems)+'. '+advice)
+
+
+def items_from(body, kind):
+    if kind=='xml' or body.lstrip().startswith('<?xml'):
+        return feed(body)
+    parser = Results()
+    parser.feed(body)
+    return parser.items
 
 
 ADMIN = re.compile(r'^\s*sudo\s+(?P<rest>.+)$', re.S)

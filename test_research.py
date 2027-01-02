@@ -202,6 +202,55 @@ class Research(unittest.TestCase):
         self.assertEqual(self.show.call_count,2)
 
 
+class Transports(unittest.TestCase):
+    """Search must try every route, and say which one refused it."""
+
+    RSS = (b'<?xml version="1.0"?><rss><channel><item><title>debian release notes</title>'
+           b'<link>https://example.org/notes</link></item></channel></rss>')
+
+    class Reply:
+        def __init__(self,status,body):
+            self.status,self.body = status,body
+        def read(self): return self.body
+        def __enter__(self): return self
+        def __exit__(self,*_): return False
+
+    def opener(self,replies):
+        opener = Mock()
+        opener.open.side_effect = list(replies)
+        return patch('engine.build_opener',return_value=opener),opener
+
+    def tearDown(self):
+        engine.CUSTOM = ''
+
+    def test_a_refusal_is_stepped_over_and_the_next_route_answers(self):
+        patch_opener,opener = self.opener([self.Reply(202,b''),self.Reply(202,b''),self.Reply(200,self.RSS)])
+        with patch_opener:
+            result = engine.search('debian release notes')
+        self.assertIn('https://example.org/notes',result)
+        self.assertIn('bing.com',opener.open.call_args_list[-1].args[0].full_url)
+
+    def test_every_refusal_is_named_in_the_failure(self):
+        replies = [self.Reply(202,b'') for _ in engine.TRANSPORTS]
+        patch_opener,_ = self.opener(replies)
+        with patch_opener:
+            with self.assertRaises(ValueError) as caught:
+                engine.search('debian release notes')
+        message = str(caught.exception)
+        self.assertIn('duckduckgo.com',message)
+        self.assertIn('bing.com',message)
+        self.assertIn('HTTP 202',message)
+        self.assertIn('Set your own search address',message)
+
+    def test_the_address_you_give_is_tried_first(self):
+        engine.CUSTOM = 'https://my.host/search?q={q}'
+        patch_opener,opener = self.opener([self.Reply(200,self.RSS)])
+        with patch_opener:
+            engine.search('debian release notes')
+        self.assertEqual(opener.open.call_args.args[0].full_url,
+                         'https://my.host/search?q=debian+release+notes')
+
+
 class Sources(unittest.TestCase):
     @patch('webpage.PublicConnection')
     def test_article_preserves_download_and_command(self,connection):

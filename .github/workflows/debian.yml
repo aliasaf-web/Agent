@@ -40,7 +40,7 @@ jobs:
           cat > /tmp/step.sh <<'SCRIPT'
           set -eux
           echo '--- upgrade from the released package'
-          apt-get install -y ./packages/aliasaf-agent_1.3.1_all.deb
+          apt-get install -y ./packages/aliasaf-agent_1.3.2_all.deb
           echo '--- install this build'
           apt-get install -y ./*.deb
           echo '--- version'
@@ -60,8 +60,8 @@ jobs:
       - name: Keep the package so it can be installed and tried
         uses: actions/upload-artifact@v4
         with:
-          name: aliasaf-agent_1.3.1_all.deb
-          path: aliasaf-agent_1.3.1_all.deb
+          name: aliasaf-agent_1.3.2_all.deb
+          path: aliasaf-agent_1.3.2_all.deb
           if-no-files-found: error
       - name: Check the public installation page on release branches
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/') && github.event.repository.private == false
